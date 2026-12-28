@@ -39,6 +39,8 @@ class Auth extends Controller
             'phone' => !empty($user->phone) ? $user->phone : '',
             'profile_photo' => $user->profile_photo ?? null,
             'role' => $user->role,
+            'roles' => $user->roles ?? [$user->role],
+            'school_id' => $user->school_id ?? null,
             'status' => $user->status ?? ($user->active == 1 ? 'active' : 'inactive'),
             'created_at' => $user->created_at ?? date('Y-m-d H:i:s'),
             'updated_at' => $user->updated_at ?? date('Y-m-d H:i:s')
@@ -96,7 +98,9 @@ class Auth extends Controller
                 $user = $this->userModel->findByEmail($email);
                 if (!$user || empty($user->password_reset_token) || empty($user->password_reset_expires) || strtotime($user->password_reset_expires) < time() || !password_verify($otp, $user->password_reset_token)) ResponseHelper::error('Invalid or expired OTP', 401);
 
-                $refreshToken = JWT::encode(['user_id' => (string)$user->user_id, 'purpose' => 'password_reset', 'exp' => time() + 600], JWT_SECRET_KEY);
+                $resetNonce = bin2hex(random_bytes(32));
+                if (!$this->userModel->setVerifiedPasswordResetToken($user->user_id, $resetNonce)) ResponseHelper::error('Could not verify password reset request', 500);
+                $refreshToken = JWT::encode(['user_id' => (string)$user->user_id, 'purpose' => 'password_reset', 'reset_nonce' => $resetNonce, 'exp' => time() + 600], JWT_SECRET_KEY);
                 ResponseHelper::success(['refresh_token' => $refreshToken, 'expires_in' => 600], 'OTP verified successfully. Use the refresh token to set a new password.', 200);
         }
 
@@ -112,10 +116,9 @@ class Auth extends Controller
                 if (strlen($password) < 8 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password)) ResponseHelper::error('Password must be at least 8 characters and contain a letter and a number', 400);
                 if ($password !== $confirmation) ResponseHelper::error('Passwords do not match', 400);
                 try { $claims = JWT::decode($token, JWT_SECRET_KEY); } catch (Throwable $error) { ResponseHelper::error('Invalid or expired refresh token', 401); }
-                if (!$claims || ($claims->purpose ?? '') !== 'password_reset' || empty($claims->user_id)) ResponseHelper::error('Invalid password reset token', 401);
+                if (!$claims || ($claims->purpose ?? '') !== 'password_reset' || empty($claims->user_id) || empty($claims->reset_nonce)) ResponseHelper::error('Invalid password reset token', 401);
                 $user = $this->userModel->findById($claims->user_id);
-                if (!$user || !$this->userModel->updatePasswordByUserId($user->user_id, $password)) ResponseHelper::error('Password reset failed', 500);
-                $this->userModel->clearResetToken($user->user_id);
+                if (!$user || !$this->userModel->completePasswordReset($user->user_id, $claims->reset_nonce, $password)) ResponseHelper::error('Invalid or expired password reset token', 401);
                 ResponseHelper::success([], 'Password reset successful', 200);
         }
 
@@ -297,7 +300,6 @@ class Auth extends Controller
         }
 
         $email = trim($email);
-
         $user = $this->userModel->findByEmail($email);
         if (!$user) {
             ResponseHelper::error('Invalid email or password', 401);

@@ -50,5 +50,34 @@ class Interview
         $this->db->bind(':interview_id', $interviewId);
         return $this->db->single();
     }
+
+    public function respond($interviewId, $applicationId, $teacherUserId, $response, $proposedDate = null, $proposedTime = null, $message = null)
+    {
+        $this->db->query("UPDATE application_interviews
+                          SET teacher_response = :teacher_response,
+                              proposed_date = :proposed_date,
+                              proposed_time = :proposed_time,
+                              response_message = :response_message
+                          WHERE interview_id = :interview_id
+                            AND application_id = :application_id
+                            AND status = 'scheduled'
+                            AND EXISTS (
+                                SELECT 1 FROM applications
+                                WHERE applications.application_id = application_interviews.application_id
+                                  AND applications.teacher_id = :teacher_user_id
+                            )");
+        $this->db->bind(':teacher_response', $response);
+        $this->db->bind(':proposed_date', $proposedDate);
+        $this->db->bind(':proposed_time', $proposedTime);
+        $this->db->bind(':response_message', $message);
+        $this->db->bind(':interview_id', $interviewId);
+        $this->db->bind(':application_id', $applicationId);
+        $this->db->bind(':teacher_user_id', $teacherUserId);
+        if (!$this->db->execute() || $this->db->rowCount() === 0) return false;
+
+        $this->db->query("SELECT * FROM application_interviews WHERE interview_id = :interview_id");
+        $this->db->bind(':interview_id', $interviewId);
+        return $this->db->single();
+    }
 }
 ?>

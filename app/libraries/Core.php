@@ -51,10 +51,7 @@ class Core
                 '/contact',
                 '/internal-admin/invitations/accept'
             ];
-            $isPublicHealthCheck = $method === 'GET' && $normalizedPath === '/health';
-            if (!$isPublicHealthCheck && !($method === 'POST' && in_array($normalizedPath, $publicAuthPaths, true))) {
-                AuthMiddleware::authenticate();
-            }
+
 
             foreach ($routes as $pattern => $actionConfig) {
                 $actionStr = is_array($actionConfig) ? ($actionConfig['action'] ?? '') : $actionConfig;
@@ -89,6 +86,12 @@ class Core
                 }
             }
 
+            // Only explicitly matched guest/activation routes use their own restricted credentials.
+            // No legacy controller fallback is made public by this exception.
+            $restrictedRoutes = ['GuestSchoolController@challenge','GuestSchoolController@verify','GuestSchoolController@reissue','GuestSchoolController@vacancies','GuestSchoolController@applicants','GuestSchoolController@cv','GuestSchoolController@logout','InternalAdminActivationController@inspect'];
+            if (!($method === 'GET' && $normalizedPath === '/health' && $matchedRoute === 'Health@index') && !(($method === 'POST' && in_array($normalizedPath, $publicAuthPaths, true)) || ($matchedRoute && in_array($matchedRoute,$restrictedRoutes,true)))) {
+                AuthMiddleware::authenticate();
+            }
             // Execute middleware configured in routes/api.php if matched
             if (!empty($matchedMiddleware)) {
                 foreach ((array)$matchedMiddleware as $mw) {

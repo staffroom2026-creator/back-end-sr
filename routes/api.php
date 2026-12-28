@@ -106,6 +106,18 @@ return [
         'action' => 'TeacherController@invite',
         'middleware' => ['auth', 'role:school']
     ],
+    'GET /api/schools/{schoolId}' => [
+        'action' => 'ProfileController@publicSchool',
+        'middleware' => ['auth', 'role:teacher']
+    ],
+    'GET /api/teacher-invitations/{invitationId}' => [
+        'action' => 'TeacherInvitationController@show',
+        'middleware' => ['auth', 'role:teacher']
+    ],
+    'POST /api/teacher-invitations/{invitationId}/response' => [
+        'action' => 'TeacherInvitationController@respond',
+        'middleware' => ['auth', 'role:teacher']
+    ],
 
     // Applications Routes
     'GET /api/applications/apply/{jobId}' => [
@@ -146,11 +158,15 @@ return [
     ],
     'GET /api/applications/{id}/interview' => [
         'action' => 'InterviewController@index',
-        'middleware' => ['auth', 'role:school']
+        'middleware' => ['auth']
     ],
     'POST /api/applications/{id}/interview' => [
         'action' => 'InterviewController@index',
         'middleware' => ['auth', 'role:school']
+    ],
+    'POST /api/applications/{id}/interview/response' => [
+        'action' => 'InterviewController@teacherResponse',
+        'middleware' => ['auth', 'role:teacher']
     ],
 
     // Profiles Routes
@@ -176,6 +192,9 @@ return [
     'PUT /api/profiles/teacher/experience/{id}' => ['action' => 'ProfileController@experience', 'middleware' => ['auth', 'role:teacher']],
     'PATCH /api/profiles/teacher/experience/{id}' => ['action' => 'ProfileController@experience', 'middleware' => ['auth', 'role:teacher']],
     'DELETE /api/profiles/teacher/experience/{id}' => ['action' => 'ProfileController@experience', 'middleware' => ['auth', 'role:teacher']],
+    'GET /api/profiles/teacher/documents' => ['action' => 'ProfileController@teacherDocuments', 'middleware' => ['auth', 'role:teacher']],
+    'POST /api/profiles/teacher/documents' => ['action' => 'ProfileController@teacherDocuments', 'middleware' => ['auth', 'role:teacher', 'rate_limit:upload']],
+    'DELETE /api/profiles/teacher/documents/{id}' => ['action' => 'ProfileController@teacherDocuments', 'middleware' => ['auth', 'role:teacher']],
     'PUT /api/profiles/school' => [
         'action' => 'ProfileController@school',
         'middleware' => ['auth', 'role:school']
@@ -242,6 +261,18 @@ return [
         'action' => 'FeatureController@notifications',
         'middleware' => ['auth']
     ],
+    'GET /api/push/vapid-key' => [
+        'action' => 'PushNotificationController@vapidKey',
+        'middleware' => ['auth']
+    ],
+    'POST /api/push/subscriptions' => [
+        'action' => 'PushNotificationController@subscriptions',
+        'middleware' => ['auth']
+    ],
+    'DELETE /api/push/subscriptions' => [
+        'action' => 'PushNotificationController@subscriptions',
+        'middleware' => ['auth']
+    ],
 
     // Admin Routes
     'GET /api/admin/stats' => [
@@ -258,11 +289,32 @@ return [
     ],
 
     // Internal Admin Routes (JWT + police role)
+    'GET /api/internal-admin/me' => ['action'=>'ManagedRecruitmentController@me','middleware'=>['auth','role:police']],
+    'GET /api/internal-admin/roles' => ['action'=>'ManagedRecruitmentController@roles','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/roles' => ['action'=>'ManagedRecruitmentController@createRole','middleware'=>['auth','role:police']],
+    'PATCH /api/internal-admin/roles/{name}' => ['action'=>'ManagedRecruitmentController@editRole','middleware'=>['auth','role:police']],
+    'GET /api/internal-admin/managed-schools' => ['action'=>'ManagedRecruitmentController@schools','middleware'=>['auth','role:police']],
+    'GET /api/internal-admin/managed-schools/{schoolId}/claims' => ['action'=>'ManagedRecruitmentController@claims','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/managed-schools' => ['action'=>'ManagedRecruitmentController@createSchool','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/job-batches' => ['action'=>'ManagedRecruitmentController@publish','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/managed-schools/{schoolId}/guest-access' => ['action'=>'ManagedRecruitmentController@issue','middleware'=>['auth','role:police']],
+    'DELETE /api/internal-admin/managed-schools/{schoolId}/guest-access' => ['action'=>'ManagedRecruitmentController@revoke','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/invitations/inspect' => ['action'=>'InternalAdminActivationController@inspect','middleware'=>[]],
+    'POST /api/guest-school/challenge' => ['action'=>'GuestSchoolController@challenge','middleware'=>[]],
+    'POST /api/guest-school/verify' => ['action'=>'GuestSchoolController@verify','middleware'=>[]],
+    'POST /api/guest-school/reissue' => ['action'=>'GuestSchoolController@reissue','middleware'=>[]],
+    'GET /api/guest-school/vacancies' => ['action'=>'GuestSchoolController@vacancies','middleware'=>[]],
+    'GET /api/guest-school/vacancies/{job}/applicants' => ['action'=>'GuestSchoolController@applicants','middleware'=>[]],
+    'GET /api/guest-school/vacancies/{job}/applicants/{application}/cv' => ['action'=>'GuestSchoolController@cv','middleware'=>[]],
+    'POST /api/guest-school/logout' => ['action'=>'GuestSchoolController@logout','middleware'=>[]],
     'GET /api/internal-admin/overview' => ['action' => 'InternalAdminController@overview', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/jobs' => ['action' => 'InternalAdminController@jobs', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/jobs/{jobId}' => ['action' => 'InternalAdminController@job', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/jobs/{jobId}/status' => ['action' => 'InternalAdminController@jobStatus', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
     'GET /api/internal-admin/schools' => ['action' => 'InternalAdminController@schools', 'middleware' => ['auth', 'role:police']],
+    'GET /api/internal-admin/schools/{schoolId}/membership' => ['action' => 'InternalAdminController@schoolMembership', 'middleware' => ['auth','role:police']],
+    'POST /api/internal-admin/schools/{schoolId}/membership' => ['action' => 'InternalAdminController@schoolMembership', 'middleware' => ['auth','role:police']],
+    'DELETE /api/internal-admin/schools/{schoolId}/membership' => ['action' => 'InternalAdminController@schoolMembership', 'middleware' => ['auth','role:police']],
     'GET /api/internal-admin/schools/{schoolId}' => ['action' => 'InternalAdminController@school', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/schools/{schoolId}/status' => ['action' => 'InternalAdminController@schoolStatus', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
     'GET /api/internal-admin/teachers' => ['action' => 'InternalAdminController@teachers', 'middleware' => ['auth', 'role:police']],
@@ -270,12 +322,12 @@ return [
     'GET /api/internal-admin/teachers/{userId}/applications' => ['action' => 'InternalAdminController@teacherApplications', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/teachers/{userId}/status' => ['action' => 'InternalAdminController@teacherStatus', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/admins' => ['action' => 'InternalAdminController@admins', 'middleware' => ['auth', 'role:police']],
-    'POST /api/internal-admin/admins/invitations' => ['action' => 'InternalAdminController@inviteAdmin', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
+    'POST /api/internal-admin/admins/invitations' => ['action' => 'ManagedRecruitmentController@invite', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
     'GET /api/internal-admin/admins/invitations' => ['action' => 'InternalAdminController@invitations', 'middleware' => ['auth', 'role:police']],
-    'POST /api/internal-admin/admins/invitations/{invitationId}/resend' => ['action' => 'InternalAdminController@resendInvitation', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
+    'POST /api/internal-admin/admins/invitations/{invitationId}/resend' => ['action' => 'ManagedRecruitmentController@resend', 'middleware' => ['auth', 'role:police', 'rate_limit:moderation']],
     'POST /api/internal-admin/admins/invitations/{invitationId}/revoke' => ['action' => 'InternalAdminController@revokeInvitation', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/admins/{adminId}/status' => ['action' => 'InternalAdminController@adminStatus', 'middleware' => ['auth', 'role:police']],
-    'PATCH /api/internal-admin/admins/{adminId}/role' => ['action' => 'InternalAdminController@adminRole', 'middleware' => ['auth', 'role:police']],
+    'PATCH /api/internal-admin/admins/{adminId}/role' => ['action' => 'ManagedRecruitmentController@changeRole', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/reports' => ['action' => 'InternalAdminController@reports', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/reports/{reportId}' => ['action' => 'InternalAdminController@report', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/reports/{reportId}' => ['action' => 'InternalAdminController@reportStatus', 'middleware' => ['auth', 'role:police']],
@@ -285,7 +337,7 @@ return [
     'GET /api/internal-admin/settings' => ['action' => 'InternalAdminController@settings', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/settings' => ['action' => 'InternalAdminController@updateSettings', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/audit-log' => ['action' => 'InternalAdminController@auditLog', 'middleware' => ['auth', 'role:police']],
-    'POST /api/internal-admin/invitations/accept' => ['action' => 'InternalAdminController@acceptInvitation', 'middleware' => []],
+    'POST /api/internal-admin/invitations/accept' => ['action' => 'InternalAdminActivationController@activate', 'middleware' => []],
 
     // Backward compatibility aliases supporting without /api/ prefix and :param notation
     'POST /auth/register' => ['action' => 'AuthController@register', 'middleware' => ['rate_limit:auth']],

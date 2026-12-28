@@ -77,11 +77,11 @@ class Application
                        jobs.employment_type, 
                        jobs.salary_range, 
                        jobs.location AS job_location, 
-                       school_profiles.school_name, 
-                       school_profiles.logo_url 
+                       schools.school_name,
+                       schools.logo_url
                 FROM applications 
                 JOIN jobs ON applications.job_id = jobs.job_id 
-                JOIN school_profiles ON jobs.school_id = school_profiles.user_id 
+                JOIN schools ON jobs.school_id = schools.school_id
                 WHERE applications.teacher_id = :teacher_id 
                 ORDER BY applications.created_at DESC
                 LIMIT :limit OFFSET :offset";
@@ -106,10 +106,9 @@ class Application
     {
         if (!$isAdmin) {
             // Check if job belongs to this school (either by profile id or user id)
-            $this->db->query("SELECT job_id FROM jobs WHERE job_id = :job_id AND (school_id = :school_id OR school_id = :user_id)");
+            $this->db->query("SELECT job_id FROM jobs WHERE job_id = :job_id AND school_id = :school_id");
             $this->db->bind(':job_id', $jobId);
             $this->db->bind(':school_id', $schoolId);
-            $this->db->bind(':user_id', $userId);
             $this->db->single();
             if ($this->db->rowCount() === 0) {
                 return false;
@@ -158,12 +157,12 @@ class Application
         $sql = "SELECT applications.*, 
                        jobs.title AS job_title, 
                        jobs.school_id, 
-                       school_profiles.user_id AS school_user_id,
+                       schools.school_id AS school_user_id,
                        teacher_profiles.user_id AS teacher_user_id,
                        initkey.full_name AS teacher_name
                 FROM applications 
                 JOIN jobs ON applications.job_id = jobs.job_id 
-                JOIN school_profiles ON jobs.school_id = school_profiles.user_id 
+                JOIN schools ON jobs.school_id = schools.school_id
                 JOIN teacher_profiles ON applications.teacher_id = teacher_profiles.user_id 
                 JOIN initkey ON teacher_profiles.user_id = initkey.user_id 
                 WHERE applications.application_id = :id";
@@ -190,10 +189,7 @@ class Application
         if (!$app) return false;
 
         if (!$isAdmin) {
-            $isOwner = ((string)$app->school_id === (string)$schoolId || 
-                        (string)$app->school_id === (string)$userId || 
-                        (string)$app->school_user_id === (string)$userId || 
-                        (string)$app->school_user_id === (string)$schoolId);
+            $isOwner = $schoolId && (string)$app->school_id === (string)$schoolId;
             if (!$isOwner) {
                 return -1;
             }

@@ -77,7 +77,7 @@ class Applications extends Controller
             ResponseHelper::error('Application not found', 404);
         }
         $isTeacherOwner = $user->role === 'teacher' && (string)$application->teacher_user_id === (string)$user->user_id;
-        $isSchoolOwner = $user->role === 'school' && (string)$application->school_user_id === (string)$user->user_id;
+        $isSchoolOwner = $user->role === 'school' && (string)$application->school_user_id === (string)$user->school_id;
         if (!$isTeacherOwner && !$isSchoolOwner && $user->role !== 'admin') {
             ResponseHelper::error('Access denied', 403);
         }
@@ -204,7 +204,7 @@ class Applications extends Controller
 
         $user = RoleMiddleware::allow('teacher');
         $job = $this->jobModel->getJobById($jobId);
-        if (!$job || ($job->status ?? null) !== 'open') {
+        if (!$job || ($job->status ?? null) !== 'open' || (($job->application_type ?? '') === 'B' && !empty($job->application_deadline) && $job->application_deadline < gmdate('Y-m-d'))) {
             ResponseHelper::error('Job post not found or is no longer accepting applications', 404);
         }
 
@@ -240,7 +240,7 @@ class Applications extends Controller
         }
 
         $job = $this->jobModel->getJobById($jobId);
-        if (!$job || ($job->status ?? null) !== 'open') {
+        if (!$job || ($job->status ?? null) !== 'open' || (($job->application_type ?? '') === 'B' && !empty($job->application_deadline) && $job->application_deadline < gmdate('Y-m-d'))) {
             ResponseHelper::error('Job post not found or is no longer accepting applications', 404);
         }
 
@@ -285,7 +285,7 @@ class Applications extends Controller
 
         // Notify the school that owns the job
         $schoolOwnerId = isset($job->school_user_id) ? $job->school_user_id : $job->school_id;
-        $this->featureModel->createNotification(
+        $this->featureModel->createSchoolNotification(
             $schoolOwnerId,
             'New Job Application',
             "A teacher ({$user->email}) has applied for your job post: '{$job->title}'",
@@ -295,14 +295,14 @@ class Applications extends Controller
             false
         );
 
-        $school = $this->userModel->findById($schoolOwnerId);
+        $school = $this->model('SchoolMembership')->activeUserForSchool($schoolOwnerId);
         if ($school && !empty($school->email)) {
             MailHelper::sendTemplate(
                 $school->email,
                 'New Job Application Received - StaffRoom',
                 'application_received_email',
                 [
-                    'SCHOOL_NAME' => $school->full_name ?: $school->email,
+                    'SCHOOL_NAME' => $job->school_name,
                     'TEACHER_NAME' => $user->full_name ?: $user->email,
                     'TEACHER_EMAIL' => $user->email,
                     'JOB_TITLE' => $job->title,

@@ -54,7 +54,7 @@ class Teachers extends Controller
                 ResponseHelper::error('Teacher profile not found', 404);
             }
 
-            $this->profileViewModel->record($userId, $user->user_id, [
+            $this->profileViewModel->record($userId, $user->school_id, [
                 'ip_address' => $_SERVER['REMOTE_ADDR'] ?? '',
                 'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? ''
             ]);
@@ -81,7 +81,8 @@ class Teachers extends Controller
             }
 
             $message = trim($data['message'] ?? 'We were impressed by your profile and would love for you to apply for this opportunity.');
-            $invitationId = $this->teacherModel->createInvitation($user->user_id, $userId, $jobId, $message);
+            if ($jobId !== '' && !$this->model('Job')->isOwner($jobId,$user->school_id,$user->user_id)) ResponseHelper::error('Job not found',404);
+            $invitationId = $this->teacherModel->createInvitation($user->school_id, $userId, $jobId, $message);
             if (!$invitationId) {
                 ResponseHelper::error('Failed to send invitation', 500);
             }
@@ -90,19 +91,21 @@ class Teachers extends Controller
                 $userId,
                 'Invitation to Apply',
                 $message,
+                'invitation',
+                $invitationId,
                 'invitation'
             );
 
             $teacherUser = $this->model('User')->findById($userId);
             if ($teacherUser && !empty($teacherUser->email)) {
-                $schoolUser = $this->model('User')->findById($user->user_id);
+                $schoolUser = $this->model('SchoolProfile')->getById($user->school_id);
                 MailHelper::sendTemplate(
                     $teacherUser->email,
                     'Invitation to Apply - StaffRoom',
                     'invitation_to_apply_email',
                     [
                         'TEACHER_NAME' => $teacherUser->full_name ?: $teacherUser->email,
-                        'SCHOOL_NAME' => $schoolUser->full_name ?: ($schoolUser->name ?? 'StaffRoom School'),
+                        'SCHOOL_NAME' => $schoolUser->school_name ?? 'StaffRoom School',
                         'MESSAGE' => $message,
                         'JOB_ID' => $jobId ?: 'N/A'
                     ]

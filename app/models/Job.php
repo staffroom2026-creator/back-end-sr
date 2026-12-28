@@ -63,6 +63,7 @@ class Job
         if ($job && property_exists($job, 'required_qualification')) {
             $job->required_qualification = $this->decodeResponsibilities($job->required_qualification);
         }
+        if($job){unset($job->created_by_user_id,$job->reviewed_by,$job->internal_review_note);}
         return $job;
     }
 
@@ -76,17 +77,17 @@ class Job
     public function getJobs($filters = [])
     {
         $sql = "SELECT jobs.*, 
-                       school_profiles.school_name, 
-                       school_profiles.school_type, 
-                       school_profiles.address AS school_address,
-                       school_profiles.lga AS school_lga,
-                       school_profiles.state AS school_state, 
-                       school_profiles.website AS school_website,
-                       school_profiles.is_verified, 
-                       school_profiles.verification_status,
-                       school_profiles.logo_url 
+                       schools.school_name,
+                       schools.school_type,
+                       schools.address AS school_address,
+                       schools.lga AS school_lga,
+                       schools.state AS school_state,
+                       schools.website AS school_website,
+                       schools.is_verified,
+                       schools.verification_status,
+                       schools.logo_url
                 FROM jobs 
-                JOIN school_profiles ON jobs.school_id = school_profiles.user_id 
+                JOIN schools ON jobs.school_id = schools.school_id
                 WHERE jobs.status IN ('open', 'published')";
 
         $status = !empty($filters['status']) ? $filters['status'] : 'open';
@@ -101,7 +102,7 @@ class Job
         }
         if (!empty($filters['state'])) {
             // Map state search to location/state
-            $conditions[] = "(jobs.location LIKE :state1 OR school_profiles.state LIKE :state2 OR school_profiles.address LIKE :state3)";
+            $conditions[] = "(jobs.location LIKE :state1 OR schools.state LIKE :state2 OR schools.address LIKE :state3)";
         }
         if (!empty($filters['teaching_level'])) {
             $conditions[] = "jobs.teaching_level LIKE :teaching_level";
@@ -126,10 +127,10 @@ class Job
         $perPage = min(50, max(1, (int)($filters['per_page'] ?? 10)));
         $offset = ($page - 1) * $perPage;
         $countStatusSql = !empty($filters['school_id']) && in_array($status, ['open', 'draft', 'closed'], true) ? 'jobs.status = :count_status' : "jobs.status IN ('open', 'published')";
-        $countSql = "SELECT COUNT(*) AS total FROM jobs JOIN school_profiles ON jobs.school_id = school_profiles.user_id WHERE {$countStatusSql}";
+        $countSql = "SELECT COUNT(*) AS total FROM jobs JOIN schools ON jobs.school_id = schools.school_id WHERE {$countStatusSql}";
         if (!empty($filters['school_id'])) $countSql .= " AND jobs.school_id = :count_school_id";
         if (!empty($filters['subject'])) $countSql .= " AND (jobs.title LIKE :count_subject OR jobs.role_type LIKE :count_role OR jobs.description LIKE :count_description)";
-        if (!empty($filters['state'])) $countSql .= " AND (jobs.location LIKE :count_state OR school_profiles.state LIKE :count_school_state OR school_profiles.address LIKE :count_address)";
+        if (!empty($filters['state'])) $countSql .= " AND (jobs.location LIKE :count_state OR schools.state LIKE :count_school_state OR schools.address LIKE :count_address)";
         if (!empty($filters['teaching_level'])) $countSql .= " AND jobs.teaching_level LIKE :count_level";
         if (!empty($filters['location'])) $countSql .= " AND jobs.location LIKE :count_location";
         if (!empty($filters['experience'])) $countSql .= " AND jobs.required_experience LIKE :count_experience";
@@ -183,18 +184,18 @@ class Job
     public function getJobById($id, $ownerUserId = null, $openOnly = false)
     {
         $sql = "SELECT jobs.*, 
-                       school_profiles.user_id AS school_user_id,
-                       school_profiles.school_name, 
-                       school_profiles.school_type, 
-                       school_profiles.address AS school_address, 
-                       school_profiles.lga AS school_lga, 
-                       school_profiles.state AS school_state, 
-                       school_profiles.website AS school_website, 
-                       school_profiles.is_verified, 
-                       school_profiles.verification_status,
-                       school_profiles.logo_url 
+                       schools.school_id AS school_user_id,
+                       schools.school_name,
+                       schools.school_type,
+                       schools.address AS school_address,
+                       schools.lga AS school_lga,
+                       schools.state AS school_state,
+                       schools.website AS school_website,
+                       schools.is_verified,
+                       schools.verification_status,
+                       schools.logo_url
                 FROM jobs 
-                JOIN school_profiles ON jobs.school_id = school_profiles.user_id 
+                JOIN schools ON jobs.school_id = schools.school_id
                 WHERE jobs.job_id = :id 
                   AND jobs.status != 'deleted'";
 
@@ -220,11 +221,11 @@ class Job
         $page = max(1, (int)$page);
         $perPage = min(50, max(1, (int)$perPage));
         $offset = ($page - 1) * $perPage;
-        $this->db->query("SELECT jobs.*, school_profiles.school_name, school_profiles.logo_url,
+        $this->db->query("SELECT jobs.*, schools.school_name, schools.logo_url,
                                  (CASE WHEN EXISTS (SELECT 1 FROM teacher_subjects ts WHERE ts.teacher_user_id = :teacher_id_subject AND LOWER(jobs.role_type) LIKE CONCAT('%', LOWER(ts.subject), '%')) THEN 3 ELSE 0 END
                                   + CASE WHEN EXISTS (SELECT 1 FROM teacher_profiles tp WHERE tp.user_id = :teacher_id_location AND tp.location IS NOT NULL AND tp.location <> '' AND LOWER(jobs.location) LIKE CONCAT('%', LOWER(tp.location), '%')) THEN 2 ELSE 0 END) AS relevance_score
                           FROM jobs
-                          JOIN school_profiles ON jobs.school_id = school_profiles.user_id
+                          JOIN schools ON jobs.school_id = schools.school_id
                           WHERE jobs.status IN ('open', 'published') AND (jobs.application_deadline IS NULL OR jobs.application_deadline >= CURRENT_DATE)
                           ORDER BY relevance_score DESC, jobs.created_at DESC
                           LIMIT :limit OFFSET :offset");
@@ -243,14 +244,15 @@ class Job
      * @param array $data
      * @return int|false
      */
-    public function createJob($schoolId, $data, $id, $status = 'open')
+    public function createJob($schoolId, $data, $id, $status = 'open', $actorId = null)
     {
-        $sql = "INSERT INTO jobs (job_id, school_id, title, description, role_type, employment_type, salary_range, location, requirements, responsibilities, teaching_level, required_experience, required_qualification, application_deadline, is_featured, status)
-            VALUES (:job_id, :school_id, :title, :description, :role_type, :employment_type, :salary_range, :location, :requirements, :responsibilities, :teaching_level, :required_experience, :required_qualification, :application_deadline, :is_featured, :status)";
+        $sql = "INSERT INTO jobs (job_id, school_id, created_by_user_id, title, description, role_type, employment_type, salary_range, location, requirements, responsibilities, teaching_level, required_experience, required_qualification, application_deadline, is_featured, status)
+            VALUES (:job_id, :school_id, :actor_id, :title, :description, :role_type, :employment_type, :salary_range, :location, :requirements, :responsibilities, :teaching_level, :required_experience, :required_qualification, :application_deadline, :is_featured, :status)";
 
         $this->db->query($sql);
         $this->db->bind(':job_id', $id);
         $this->db->bind(':school_id', $schoolId);
+        $this->db->bind(':actor_id', $actorId);
         $this->db->bind(':title', trim($data['title'] ?? ''));
         $this->db->bind(':description', trim($data['description'] ?? ''));
         $this->db->bind(':role_type', trim($data['role_type'] ?? ''));
@@ -290,7 +292,7 @@ class Job
         }
 
         // Check ownership (matches either profile ID or direct user ID)
-        if ((string)$current->school_id !== (string)$schoolId && (string)$current->school_id !== (string)$userId) {
+        if ((string)$current->school_id !== (string)$schoolId) {
             return false;
         }
 
@@ -309,7 +311,7 @@ class Job
                     application_deadline = :application_deadline,
                     is_featured = :is_featured,
                     status = :status 
-                WHERE job_id = :id AND (school_id = :school_id OR school_id = :user_id)";
+                WHERE job_id = :id AND school_id = :school_id";
 
         $this->db->query($sql);
         $this->db->bind(':title', isset($data['title']) ? trim($data['title']) : $current->title);
@@ -328,24 +330,22 @@ class Job
         $this->db->bind(':status', isset($data['status']) ? trim($data['status']) : ($current->status ?? 'open'));
         $this->db->bind(':id', $id);
         $this->db->bind(':school_id', $schoolId);
-        $this->db->bind(':user_id', $userId);
 
         return $this->db->execute();
     }
 
     public function publishJob($id, $schoolId, $userId)
     {
-        $this->db->query("UPDATE jobs SET status = 'open' WHERE job_id = :id AND (school_id = :school_id OR school_id = :user_id) AND status IN ('draft', 'pending_review')");
+        $this->db->query("UPDATE jobs SET status = 'open' WHERE job_id = :id AND school_id = :school_id AND status IN ('draft', 'pending_review')");
         $this->db->bind(':id', $id);
         $this->db->bind(':school_id', $schoolId);
-        $this->db->bind(':user_id', $userId);
 
         if ($this->db->execute() && $this->db->rowCount() > 0) {
             return true;
         }
 
         $current = $this->getJobById($id);
-        return $current && $current->status === 'open' && ((string)$current->school_id === (string)$schoolId || (string)$current->school_id === (string)$userId);
+        return $current && $current->status === 'open' && ((string)$current->school_id === (string)$schoolId);
     }
 
     /**
@@ -365,7 +365,7 @@ class Job
             return false;
         }
 
-        if (!$isAdmin && (string)$current->school_id !== (string)$schoolId && (string)$current->school_id !== (string)$userId) {
+        if (!$isAdmin && (string)$current->school_id !== (string)$schoolId) {
             return false;
         }
 
@@ -386,7 +386,7 @@ class Job
     {
         $current = $this->getJobById($id);
         if (!$current) return false;
-        return ((string)$current->school_id === (string)$schoolId || (string)$current->school_id === (string)$userId);
+        return ((string)$current->school_id === (string)$schoolId);
     }
 }
 ?>

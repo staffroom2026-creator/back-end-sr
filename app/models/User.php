@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/SchoolMembership.php';
+
 class User
 {
     private $db;
@@ -20,7 +22,7 @@ class User
         $this->db->query("SELECT * FROM initkey WHERE email = :email");
         $this->db->bind(':email', $email);
         $row = $this->db->single();
-        return ($this->db->rowCount() > 0) ? $row : false;
+        return $row ? (new SchoolMembership($this->db))->hydrateUser($row) : false;
     }
  public function findByEmail2($email)
 {
@@ -41,7 +43,7 @@ class User
         $this->db->query("SELECT user_id, full_name, first_name, last_name, name, email, phone, profile_photo, password, role, status, active, deleted_at, email_verified_at, notification_preferences, pending_email, account_change_code, account_change_expires_at, created_at, updated_at FROM initkey WHERE user_id = :user_id");
         $this->db->bind(':user_id', $id);
         $row = $this->db->single();
-        return ($this->db->rowCount() > 0) ? $row : false;
+        return $row ? (new SchoolMembership($this->db))->hydrateUser($row) : false;
     }
 
     /**
@@ -66,10 +68,10 @@ class User
         
       
         $hashedPassword = password_hash($data['password'], PASSWORD_DEFAULT);
-        $role = trim($data['role']);
+        $role = trim($data['role']); $schoolSignup = $role === 'school'; $claimSchoolId = null;
         $fullName = trim($data['full_name'] ?? ($data['name'] ?? ''));
-          $firstName = trim($data['first_name']);
-        $lastName = trim($data['last_name']);
+          $firstName = trim($data['first_name'] ?? '');
+        $lastName = trim($data['last_name'] ?? '');
         $terms = trim($data['terms'] ?? '');
         $phone = trim($data['phone'] ?? '');
 
@@ -92,15 +94,23 @@ class User
 
             //   echo json_encode($userId);exit;
         $this->db->beginTransaction();
+        if ($schoolSignup) {
+            // A matching institutional email initiates a claim; it is NOT an administrator grant.
+            $this->db->query("SELECT school_id FROM schools WHERE LOWER(email)=LOWER(:email) ORDER BY school_id LIMIT 2 FOR UPDATE");
+            $this->db->bind(':email',trim($data['email']));
+            $matches=$this->db->resultSet();
+            if(count($matches)>1){$this->db->rollBack();return false;}
+            if(count($matches)===1){$claimSchoolId=$matches[0]->school_id;$role='user';}
+        }
 
         // Insert into initkey table with verification code and pending status
         $this->db->query("INSERT INTO initkey (user_id, full_name,first_name,last_name,terms, name, email, phone, password, role, status, active, email_verification_code, email_verification_expires_at, email_verification_attempts) VALUES (:user_id, :full_name, :first_name, :last_name, :terms, :name, :email, :phone, :password, :role, 'pending', 1, :code, :expires, 0)");
         $this->db->bind(':user_id', $userId);
-        $this->db->bind(':full_name', $fullName);
-        $this->db->bind(':first_name', $data['first_name']);
-        $this->db->bind(':last_name', $data['last_name']);
+        $this->db->bind(':full_name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
+        $this->db->bind(':first_name', $data['first_name'] ?? '');
+        $this->db->bind(':last_name', $data['last_name'] ?? '');
         $this->db->bind(':terms', $terms);
-        $this->db->bind(':name', $fullName);
+        $this->db->bind(':name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
         $this->db->bind(':email', trim($data['email']));
         $this->db->bind(':phone', $phone);
         $this->db->bind(':password', $hashedPassword);
@@ -128,17 +138,18 @@ class User
             $profile_id = $this->generateUniqueId();
             $schoolName = !empty($fullName) ? $fullName : 'New School';
             $schoolType = !empty($data['school_type']) ? $data['school_type'] : 'secondary';
-            $this->db->query("INSERT INTO school_profiles (profile_id, user_id, school_name, school_type) VALUES (:profile_id, :user_id, :school_name, :school_type)");
-            $this->db->bind(':profile_id', $profile_id);
-            $this->db->bind(':user_id', $userId);
-            $this->db->bind(':school_name', $schoolName);
-            $this->db->bind(':school_type', $schoolType);
-            if (!$this->db->execute()) {
+            $schoolId = 'SCH-' . bin2hex(random_bytes(16));
+            if (!(new SchoolMembership($this->db))->createSchool($userId, $schoolId, $profile_id, $schoolName, $schoolType, trim($data['email']), $phone)) {
                 $this->db->rollBack();
                 return false;
             }
         }
 
+        if ($claimSchoolId) {
+            $this->db->query("INSERT INTO school_claim_requests(claim_id,school_id,user_id,submitted_name) VALUES (:claim,:school,:user,:name)");
+            foreach([':claim'=>'CLM-'.bin2hex(random_bytes(16)),':school'=>$claimSchoolId,':user'=>$userId,':name'=>mb_substr($fullName,0,255)] as $k=>$v)$this->db->bind($k,$v);
+            if(!$this->db->execute()){$this->db->rollBack();return false;}
+        }
         $this->db->commit();
 
         return [
@@ -153,7 +164,7 @@ class User
         
       
         $hashedPassword = password_hash($data['password'], PASSWORD_DEFAULT);
-        $role = trim($data['role']);
+        $role = trim($data['role']); $schoolSignup = $role === 'school'; $claimSchoolId = null;
         $fullName = trim($data['full_name'] ?? ($data['name'] ?? ''));
         $terms = trim($data['terms'] ?? '');
         $phone = trim($data['phone'] ?? '');
@@ -177,13 +188,21 @@ class User
 
             //   echo json_encode($userId);exit;
         $this->db->beginTransaction();
+        if ($schoolSignup) {
+            // A matching institutional email initiates a claim; it is NOT an administrator grant.
+            $this->db->query("SELECT school_id FROM schools WHERE LOWER(email)=LOWER(:email) ORDER BY school_id LIMIT 2 FOR UPDATE");
+            $this->db->bind(':email',trim($data['email']));
+            $matches=$this->db->resultSet();
+            if(count($matches)>1){$this->db->rollBack();return false;}
+            if(count($matches)===1){$claimSchoolId=$matches[0]->school_id;$role='user';}
+        }
 
         // Insert into initkey table with verification code and pending status
-        $this->db->query("INSERT INTO initkey (user_id, full_name,terms, name, email, phone, password, role, status, active, email_verification_code, email_verification_expires_at, email_verification_attempts) VALUES (:user_id, :full_name, :terms, :name, :email, :phone, :password, :role, 'pending', 1, :code, :expires, 0)");
+        $this->db->query("INSERT INTO initkey (user_id, full_name,first_name,last_name,terms, name, email, phone, password, role, status, active, email_verification_code, email_verification_expires_at, email_verification_attempts) VALUES (:user_id, :full_name, '', '', :terms, :name, :email, :phone, :password, :role, 'pending', 1, :code, :expires, 0)");
         $this->db->bind(':user_id', $userId);
-        $this->db->bind(':full_name', $fullName);
+        $this->db->bind(':full_name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
         $this->db->bind(':terms', $terms);
-        $this->db->bind(':name', $fullName);
+        $this->db->bind(':name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
         $this->db->bind(':email', trim($data['email']));
         $this->db->bind(':phone', $phone);
         $this->db->bind(':password', $hashedPassword);
@@ -211,17 +230,18 @@ class User
             $profile_id = $this->generateUniqueId();
             $schoolName = !empty($fullName) ? $fullName : 'New School';
             $schoolType = !empty($data['school_type']) ? $data['school_type'] : 'secondary';
-            $this->db->query("INSERT INTO school_profiles (profile_id, user_id, school_name, school_type) VALUES (:profile_id, :user_id, :school_name, :school_type)");
-            $this->db->bind(':profile_id', $profile_id);
-            $this->db->bind(':user_id', $userId);
-            $this->db->bind(':school_name', $schoolName);
-            $this->db->bind(':school_type', $schoolType);
-            if (!$this->db->execute()) {
+            $schoolId = 'SCH-' . bin2hex(random_bytes(16));
+            if (!(new SchoolMembership($this->db))->createSchool($userId, $schoolId, $profile_id, $schoolName, $schoolType, trim($data['email']), $phone)) {
                 $this->db->rollBack();
                 return false;
             }
         }
 
+        if ($claimSchoolId) {
+            $this->db->query("INSERT INTO school_claim_requests(claim_id,school_id,user_id,submitted_name) VALUES (:claim,:school,:user,:name)");
+            foreach([':claim'=>'CLM-'.bin2hex(random_bytes(16)),':school'=>$claimSchoolId,':user'=>$userId,':name'=>mb_substr($fullName,0,255)] as $k=>$v)$this->db->bind($k,$v);
+            if(!$this->db->execute()){$this->db->rollBack();return false;}
+        }
         $this->db->commit();
 
         return [
@@ -346,7 +366,7 @@ class User
         if (isset($data['phone'])) $fields[] = 'phone = :phone';
         if (isset($data['profile_photo'])) $fields[] = 'profile_photo = :profile_photo';
         if (empty($fields)) return true;
-
+        // The compatibility mirror in initkey is maintained transactionally during cutover.
         $this->db->query('UPDATE initkey SET ' . implode(', ', $fields) . ' WHERE user_id = :user_id');
         $this->db->bind(':user_id', $userId);
         if (isset($data['first_name'])) $this->db->bind(':first_name', trim($data['first_name']));
@@ -363,6 +383,33 @@ class User
         $this->db->bind(':password', password_hash($password, PASSWORD_DEFAULT));
         $this->db->bind(':user_id', $userId);
         return $this->db->execute();
+    }
+
+    public function setVerifiedPasswordResetToken($userId, $nonce)
+    {
+        $expiresAt = date('Y-m-d H:i:s', time() + 600);
+        $this->db->query('UPDATE initkey SET password_reset_token = :token, password_reset_expires = :expires WHERE user_id = :user_id');
+        $this->db->bind(':token', password_hash($nonce, PASSWORD_DEFAULT));
+        $this->db->bind(':expires', $expiresAt);
+        $this->db->bind(':user_id', $userId);
+        return $this->db->execute();
+    }
+
+    public function completePasswordReset($userId, $nonce, $password)
+    {
+        $this->db->query('SELECT password_reset_token, password_reset_expires FROM initkey WHERE user_id = :user_id');
+        $this->db->bind(':user_id', $userId);
+        $resetState = $this->db->single();
+
+        if (!$resetState || empty($resetState->password_reset_token) || empty($resetState->password_reset_expires) || strtotime($resetState->password_reset_expires) < time() || !password_verify($nonce, $resetState->password_reset_token)) {
+            return false;
+        }
+
+        $this->db->query('UPDATE initkey SET password = :password, password_reset_token = NULL, password_reset_expires = NULL WHERE user_id = :user_id AND password_reset_token = :token AND password_reset_expires >= NOW()');
+        $this->db->bind(':password', password_hash($password, PASSWORD_DEFAULT));
+        $this->db->bind(':user_id', $userId);
+        $this->db->bind(':token', $resetState->password_reset_token);
+        return $this->db->execute() && $this->db->rowCount() === 1;
     }
 
     public function updateNotificationPreferences($userId, $preferences)

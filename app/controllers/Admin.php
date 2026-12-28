@@ -59,14 +59,14 @@ class Admin extends Controller
 
             // Create notification when school is verified
             if ($status === 'verified') {
-                $this->featureModel->createNotification(
-                    $school->user_id,
+                $this->featureModel->createSchoolNotification(
+                    $school->school_id,
                     'School Verified',
                     "Congratulations! Your school profile '{$school->school_name}' has been verified by the StaffRoom admin team.",
                     'system'
                 );
 
-                $schoolUser = $this->model('User')->findById($school->user_id);
+                $schoolUser = $this->model('SchoolMembership')->activeUserForSchool($school->school_id);
                 if ($schoolUser && !empty($schoolUser->email)) {
                     MailHelper::sendTemplate(
                         $schoolUser->email,
@@ -79,14 +79,14 @@ class Admin extends Controller
                     );
                 }
             } elseif ($status === 'rejected') {
-                $this->featureModel->createNotification(
-                    $school->user_id,
+                $this->featureModel->createSchoolNotification(
+                    $school->school_id,
                     'Verification Rejected',
                     "Your school profile verification for '{$school->school_name}' was not approved. Please update your details and submit again.",
                     'system'
                 );
 
-                $schoolUser = $this->model('User')->findById($school->user_id);
+                $schoolUser = $this->model('SchoolMembership')->activeUserForSchool($school->school_id);
                 if ($schoolUser && !empty($schoolUser->email)) {
                     MailHelper::sendTemplate(
                         $schoolUser->email,
