@@ -41,6 +41,9 @@ class Auth extends Controller
             'role' => $user->role,
             'roles' => $user->roles ?? [$user->role],
             'school_id' => $user->school_id ?? null,
+            'school_onboarding' => $user->school_onboarding ?? null,
+            'first_name' => $user->first_name ?? '',
+            'last_name' => $user->last_name ?? '',
             'status' => $user->status ?? ($user->active == 1 ? 'active' : 'inactive'),
             'created_at' => $user->created_at ?? date('Y-m-d H:i:s'),
             'updated_at' => $user->updated_at ?? date('Y-m-d H:i:s')
@@ -225,6 +228,11 @@ class Auth extends Controller
         $password = $data['password'] ?? '';
         $role = trim($data['role'] ?? '');
 
+        if (($data['school_onboarding'] ?? null) === 'search_first' && $role === 'school') {
+            foreach (['first_name', 'last_name'] as $field) {
+                if (!is_string($data[$field] ?? null) || trim($data[$field]) === '' || mb_strlen(trim($data[$field])) > 120) ResponseHelper::error('A valid personal first and last name is required', 422);
+            }
+        }
         // Validation rules
         if (empty($terms)) {
             ResponseHelper::error('terms and conditions is required', 400, ['terms' => 'terms and condition is required']);
@@ -337,7 +345,7 @@ class Auth extends Controller
         ]);
         $userObj = $this->formatUser($user);
 
-        $setupCompleted = true;
+        $setupCompleted = empty($user->school_onboarding);
         if ($user->role === 'school') {
             $schoolProfile = $this->profileModel->getSchoolProfileByUserId($user->user_id);
             $setupCompleted = (bool)($schoolProfile->setup_completed ?? false);

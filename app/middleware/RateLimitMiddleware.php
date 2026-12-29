@@ -85,6 +85,12 @@ class RateLimitMiddleware
                 // 5 requests per minute for uploads
                 self::throttle(5, 60, 'upload');
                 break;
+            case 'school_search':
+                self::throttle(45, 60, 'school_search');
+                break;
+            case 'school_setup':
+                self::throttle(12, 60, 'school_setup');
+                break;
             case 'moderation':
                 self::throttle(30, 60, 'moderation');
                 break;

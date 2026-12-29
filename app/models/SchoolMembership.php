@@ -22,7 +22,7 @@ class SchoolMembership
 
     public function current($schoolId)
     {
-        $this->db->query("SELECT m.user_id,m.assigned_at,m.assigned_by,u.email,p.full_name FROM school_memberships m JOIN initkey u ON u.user_id=m.user_id JOIN user_profiles p ON p.user_id=u.user_id WHERE m.school_id=:id AND m.status='active'");
+        $this->db->query("SELECT m.user_id,m.assigned_at,m.assigned_by,m.administrator_position,u.email,p.full_name FROM school_memberships m JOIN initkey u ON u.user_id=m.user_id JOIN user_profiles p ON p.user_id=u.user_id WHERE m.school_id=:id AND m.status='active'");
         $this->db->bind(':id', $schoolId);
         return $this->db->single() ?: null;
     }
@@ -64,6 +64,10 @@ class SchoolMembership
                 : "INSERT INTO school_memberships(school_id,user_id,assigned_by) VALUES (:school,:user,:actor)");
             foreach ([':school'=>$schoolId,':user'=>$user->user_id,':actor'=>$actor] as $k=>$v) $this->db->bind($k,$v);
             if (!$this->db->execute()) { $this->db->rollBack(); return false; }
+            $this->db->query("UPDATE school_memberships m JOIN school_claim_requests c ON c.school_id=m.school_id AND c.user_id=m.user_id SET m.administrator_position=c.administrator_position WHERE m.school_id=:school AND m.user_id=:user AND c.status='pending' AND c.administrator_position IS NOT NULL");
+            $this->db->bind(':school',$schoolId);$this->db->bind(':user',$user->user_id);$this->db->execute();
+            $this->db->query("UPDATE school_onboarding_intents SET completed_at=UTC_TIMESTAMP(),completed_school_id=:school WHERE user_id=:user AND completed_at IS NULL");
+            $this->db->bind(':school',$schoolId);$this->db->bind(':user',$user->user_id);$this->db->execute();
             // A verified school claim removes guest authority permanently. Migration must precede these files.
             $this->db->query("UPDATE school_guest_grants SET status='revoked',revoked_at=UTC_TIMESTAMP() WHERE school_id=:school");
             $this->db->bind(':school',$schoolId);$this->db->execute();
@@ -97,6 +101,17 @@ class SchoolMembership
         $user->role='user';
         foreach (['police','admin','school','teacher'] as $role) {
             if (in_array($role,$roles,true)) { $user->role=$role; break; }
+        }
+        $user->school_onboarding = null;
+        if ($user->role === 'user' && !empty($user->email_verified_at)) {
+            $this->db->query("SELECT i.user_id FROM school_onboarding_intents i WHERE i.user_id=:user AND i.completed_at IS NULL");
+            $this->db->bind(':user',$user->user_id);
+            if ($this->db->single()) {
+                $this->db->query("SELECT c.claim_id,c.school_id,s.school_name FROM school_claim_requests c JOIN schools s ON s.school_id=c.school_id WHERE c.user_id=:user AND c.status='pending' ORDER BY c.created_at DESC LIMIT 1");
+                $this->db->bind(':user',$user->user_id);
+                $claim=$this->db->single();
+                $user->school_onboarding=$claim ? ['state'=>'pending','claim_id'=>$claim->claim_id,'school_id'=>$claim->school_id,'school_name'=>$claim->school_name] : ['state'=>'search'];
+            }
         }
         return $user;
     }

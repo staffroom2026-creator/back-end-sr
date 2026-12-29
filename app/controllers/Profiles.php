@@ -338,6 +338,7 @@ class Profiles extends Controller
             }
         }
 
+        if (isset($data['administrator_role']) && (!is_string($data['administrator_role']) || trim($data['administrator_role']) === '' || mb_strlen(trim($data['administrator_role'])) > 120)) ResponseHelper::error('Invalid administrator position', 422);
         if (isset($data['email']) && $data['email'] !== '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) ResponseHelper::error('Invalid school email', 400);
         $updated = $this->profileModel->updateSchoolProfile($user->user_id, $data);
 

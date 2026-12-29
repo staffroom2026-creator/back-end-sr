@@ -106,6 +106,9 @@ return [
         'action' => 'TeacherController@invite',
         'middleware' => ['auth', 'role:school']
     ],
+    'GET /api/schools' => ['action'=>'SchoolOnboardingController@search','middleware'=>['auth','role:user','rate_limit:school_search']],
+    'POST /api/schools' => ['action'=>'SchoolOnboardingController@create','middleware'=>['auth','rate_limit:school_setup']],
+    'POST /api/schools/{schoolId}/claim' => ['action'=>'SchoolOnboardingController@claim','middleware'=>['auth','role:user','rate_limit:school_setup']],
     'GET /api/schools/{schoolId}' => [
         'action' => 'ProfileController@publicSchool',
         'middleware' => ['auth', 'role:teacher']

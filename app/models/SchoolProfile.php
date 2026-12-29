@@ -26,11 +26,18 @@ class SchoolProfile
                 $values[":$field"]=$field==='setup_completed' ? (int)(bool)$data[$field] : $data[$field];
             }
         }
-        if (!$fields) return true;
-        $this->db->query("UPDATE schools SET ".implode(', ',$fields)." WHERE school_id=:id");
-        $this->db->bind(':id',$schoolId);
-        foreach ($values as $k=>$v) $this->db->bind($k,$v);
-        return $this->db->execute();
+        if ($fields) {
+            $this->db->query("UPDATE schools SET ".implode(', ',$fields)." WHERE school_id=:id");
+            $this->db->bind(':id',$schoolId);
+            foreach ($values as $k=>$v) $this->db->bind($k,$v);
+            if (!$this->db->execute()) return false;
+        }
+        if (isset($data['administrator_role'])) {
+            $this->db->query("UPDATE school_memberships SET administrator_position=:position WHERE school_id=:school AND user_id=:user AND status='active'");
+            $this->db->bind(':position',trim($data['administrator_role']));$this->db->bind(':school',$schoolId);$this->db->bind(':user',$userId);
+            return $this->db->execute();
+        }
+        return true;
     }
     public function updateLogo($userId,$logoUrl) { return $this->createOrUpdate($userId,['logo_url'=>$logoUrl]); }
     public function getPendingVerifications() {

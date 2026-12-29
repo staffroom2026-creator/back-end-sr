@@ -149,6 +149,9 @@ class User
             $this->db->query("INSERT INTO school_claim_requests(claim_id,school_id,user_id,submitted_name) VALUES (:claim,:school,:user,:name)");
             foreach([':claim'=>'CLM-'.bin2hex(random_bytes(16)),':school'=>$claimSchoolId,':user'=>$userId,':name'=>mb_substr($fullName,0,255)] as $k=>$v)$this->db->bind($k,$v);
             if(!$this->db->execute()){$this->db->rollBack();return false;}
+            $this->db->query("INSERT INTO school_onboarding_intents(user_id) VALUES (:user)");
+            $this->db->bind(':user',$userId);
+            if(!$this->db->execute()){$this->db->rollBack();return false;}
         }
         $this->db->commit();
 
@@ -165,6 +168,7 @@ class User
       
         $hashedPassword = password_hash($data['password'], PASSWORD_DEFAULT);
         $role = trim($data['role']); $schoolSignup = $role === 'school'; $claimSchoolId = null;
+        $searchFirst = $schoolSignup && ($data['school_onboarding'] ?? null) === 'search_first';
         $fullName = trim($data['full_name'] ?? ($data['name'] ?? ''));
         $terms = trim($data['terms'] ?? '');
         $phone = trim($data['phone'] ?? '');
@@ -188,7 +192,9 @@ class User
 
             //   echo json_encode($userId);exit;
         $this->db->beginTransaction();
-        if ($schoolSignup) {
+        if ($searchFirst) {
+            $role = 'user';
+        } elseif ($schoolSignup) {
             // A matching institutional email initiates a claim; it is NOT an administrator grant.
             $this->db->query("SELECT school_id FROM schools WHERE LOWER(email)=LOWER(:email) ORDER BY school_id LIMIT 2 FOR UPDATE");
             $this->db->bind(':email',trim($data['email']));
@@ -198,9 +204,11 @@ class User
         }
 
         // Insert into initkey table with verification code and pending status
-        $this->db->query("INSERT INTO initkey (user_id, full_name,first_name,last_name,terms, name, email, phone, password, role, status, active, email_verification_code, email_verification_expires_at, email_verification_attempts) VALUES (:user_id, :full_name, '', '', :terms, :name, :email, :phone, :password, :role, 'pending', 1, :code, :expires, 0)");
+        $this->db->query("INSERT INTO initkey (user_id, full_name,first_name,last_name,terms, name, email, phone, password, role, status, active, email_verification_code, email_verification_expires_at, email_verification_attempts) VALUES (:user_id, :full_name, :first_name, :last_name, :terms, :name, :email, :phone, :password, :role, 'pending', 1, :code, :expires, 0)");
         $this->db->bind(':user_id', $userId);
         $this->db->bind(':full_name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
+        $this->db->bind(':first_name', trim($data['first_name'] ?? ''));
+        $this->db->bind(':last_name', trim($data['last_name'] ?? ''));
         $this->db->bind(':terms', $terms);
         $this->db->bind(':name', $schoolSignup ? trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')) : $fullName);
         $this->db->bind(':email', trim($data['email']));
@@ -237,9 +245,17 @@ class User
             }
         }
 
+        if ($searchFirst) {
+            $this->db->query("INSERT INTO school_onboarding_intents(user_id) VALUES (:user)");
+            $this->db->bind(':user',$userId);
+            if (!$this->db->execute()) { $this->db->rollBack(); return false; }
+        }
         if ($claimSchoolId) {
             $this->db->query("INSERT INTO school_claim_requests(claim_id,school_id,user_id,submitted_name) VALUES (:claim,:school,:user,:name)");
             foreach([':claim'=>'CLM-'.bin2hex(random_bytes(16)),':school'=>$claimSchoolId,':user'=>$userId,':name'=>mb_substr($fullName,0,255)] as $k=>$v)$this->db->bind($k,$v);
+            if(!$this->db->execute()){$this->db->rollBack();return false;}
+            $this->db->query("INSERT INTO school_onboarding_intents(user_id) VALUES (:user)");
+            $this->db->bind(':user',$userId);
             if(!$this->db->execute()){$this->db->rollBack();return false;}
         }
         $this->db->commit();

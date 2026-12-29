@@ -32,7 +32,7 @@ class ManagedRecruitment {
         return ['schools'=>$rows,'total'=>(int)$total];
     }
     public function claims($schoolId){
-        return $this->all("SELECT c.claim_id,c.user_id,c.submitted_name,c.created_at,u.email,p.full_name FROM school_claim_requests c JOIN initkey u ON u.user_id=c.user_id LEFT JOIN user_profiles p ON p.user_id=c.user_id WHERE c.school_id=? AND c.status='pending' AND u.active=1 AND u.status='active' AND u.email_verified_at IS NOT NULL ORDER BY c.created_at",[$schoolId]);
+        return $this->all("SELECT c.claim_id,c.user_id,c.submitted_name,c.administrator_position,c.created_at,u.email,p.full_name FROM school_claim_requests c JOIN initkey u ON u.user_id=c.user_id LEFT JOIN user_profiles p ON p.user_id=c.user_id WHERE c.school_id=? AND c.status='pending' AND u.active=1 AND u.status='active' AND u.email_verified_at IS NOT NULL ORDER BY c.created_at",[$schoolId]);
     }
     public function createSchool($data,$actor){
         $name=$this->text($data['school_name']??'','school name');
