@@ -9,6 +9,7 @@ class InternalAdminController extends Controller
 {
     private $model;
     private $user;
+    private $permissions=[];
 
     public function __construct()
     {
@@ -20,7 +21,7 @@ class InternalAdminController extends Controller
     {
         if ($this->user->role!=='police') ResponseHelper::error('Forbidden',403); $profile = $this->model->profile($this->user->user_id);
         if (!$profile || $profile->status !== 'active') ResponseHelper::error('Forbidden: Internal admin profile required', 403);
-        $permissions = $this->model->permissions($this->user->user_id, $profile->admin_role);
+        $permissions = $this->permissions = $this->model->permissions($this->user->user_id, $profile->admin_role);
         if (empty($permissions[$module][$action])) ResponseHelper::error('Forbidden: Insufficient permission', 403);
         return $profile;
     }
@@ -45,9 +46,9 @@ class InternalAdminController extends Controller
         $this->model->audit($this->user->user_id, $this->user->role, $action, $type, $id, $previous, $new, $reason);
     }
 
-    public function overview() { if (($this->guard('users')->admin_role ?? '')!=='Super Admin') ResponseHelper::error('Forbidden',403); ResponseHelper::success('Internal admin overview fetched successfully', $this->model->overview()); }
+    public function overview() { $profile=$this->guard('users'); ResponseHelper::success('Internal admin overview fetched successfully', $this->model->overview($this->permissions,$profile->admin_role==='Super Admin')); }
     public function jobs() { $this->guard('jobs'); ResponseHelper::success('Jobs fetched successfully', $this->model->jobs($_GET)); }
-    public function job($jobId) { $this->guard('jobs'); $row=$this->model->job($jobId); if(!$row)ResponseHelper::error('Job not found',404); ResponseHelper::success('Job fetched successfully',$row); }
+    public function job($jobId) { $this->guard('jobs'); $row=$this->model->job($jobId,$this->permissions); if(!$row)ResponseHelper::error('Job not found',404); ResponseHelper::success('Job fetched successfully',$row); }
     public function jobStatus($jobId)
     {
         $this->guard('jobs','approve'); $data=$this->body(); $status=$this->requireText($data,'status',40); $note=$this->requireText($data,'internal_note',5000);
@@ -76,15 +77,15 @@ class InternalAdminController extends Controller
         ResponseHelper::success('School membership updated',['member'=>$model->current($schoolId)]);
     }
 
-    public function schools() { $this->guard('schools'); ResponseHelper::success('Schools fetched successfully',$this->model->schools($_GET)); }
-    public function school($id) { $this->guard('schools'); $row=$this->model->school($id);if(!$row)ResponseHelper::error('School not found',404);ResponseHelper::success('School fetched successfully',$row); }
+    public function schools() { $this->guard('schools'); ResponseHelper::success('Schools fetched successfully',$this->model->schools($_GET,$this->permissions)); }
+    public function school($id) { $this->guard('schools'); $row=$this->model->school($id,$this->permissions);if(!$row)ResponseHelper::error('School not found',404);ResponseHelper::success('School fetched successfully',$row); }
     public function schoolStatus($id) { $this->guard('schools','edit');$data=$this->body();$status=$this->requireText($data,'status',30);$reason=$this->requireText($data,'reason',5000);if(!in_array($status,['active','suspended'],true))ResponseHelper::error('Validation failed',400,['status'=>'Must be active or suspended']);$result=$this->model->updateSchoolStatus($id,$this->user->user_id,$status,$reason);if(!$result)ResponseHelper::error('School not found or status update failed',422);$this->audit('school_status_changed','school',$id,null,$result,$reason);ResponseHelper::success('School status updated successfully',$result); }
     public function teachers() { $this->guard('users'); ResponseHelper::success('Teachers fetched successfully',$this->model->teachers($_GET)); }
-    public function teacher($id) { $this->guard('users');$row=$this->model->teacher($id);if(!$row)ResponseHelper::error('Teacher not found',404);ResponseHelper::success('Teacher fetched successfully',$row); }
-    public function teacherApplications($id) { $this->guard('applications');ResponseHelper::success('Teacher applications fetched successfully',$this->model->teacherApplications($id,$_GET)); }
+    public function teacher($id) { $this->guard('users');$row=$this->model->teacher($id,$this->permissions);if(!$row)ResponseHelper::error('Teacher not found',404);ResponseHelper::success('Teacher fetched successfully',$row); }
+    public function teacherApplications($id) { $this->guard('applications'); $this->guard('users');ResponseHelper::success('Teacher applications fetched successfully',$this->model->teacherApplications($id,$_GET)); }
     public function teacherStatus($id) { $this->guard('users','edit');$data=$this->body();$status=$this->requireText($data,'status',30);$reason=$this->requireText($data,'reason',5000);$result=$this->model->updateTeacherStatus($id,$this->user->user_id,$status,$reason);if(!$result)ResponseHelper::error('Teacher not found or status update failed',422);$this->audit('teacher_status_changed','teacher',$id,null,$result,$reason);ResponseHelper::success('Teacher status updated successfully',$result); }
-    public function admins() { $this->guard('admins');ResponseHelper::success('Internal admins fetched successfully',$this->model->admins($_GET)); }
-    public function invitations() { $this->guard('admins');ResponseHelper::success('Admin invitations fetched successfully',$this->model->invitations($_GET)); }
+    public function admins() { if(($this->guard('admins')->admin_role??'')!=='Super Admin') ResponseHelper::error('Forbidden',403);ResponseHelper::success('Internal admins fetched successfully',$this->model->admins($_GET)); }
+    public function invitations() { if(($this->guard('admins')->admin_role??'')!=='Super Admin') ResponseHelper::error('Forbidden',403);ResponseHelper::success('Admin invitations fetched successfully',$this->model->invitations($_GET)); }
     public function inviteAdmin(){ ResponseHelper::error('Use the authorized admin access API',410); }
 
     public function resendInvitation(){ ResponseHelper::error('Use the authorized admin access API',410); }

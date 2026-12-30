@@ -69,26 +69,38 @@ class InternalAdmin
         return $result;
     }
 
-    public function overview()
+    public function overview(array $permissions,bool $isSuper=false)
     {
-        $queries = [
-            'total_teachers' => "SELECT COUNT(*) count FROM initkey WHERE role='teacher' AND status <> 'deleted'",
-            'total_schools' => "SELECT COUNT(*) count FROM schools",
-            'active_jobs' => "SELECT COUNT(*) count FROM jobs WHERE status IN ('published','open')",
-            'pending_reviews' => "SELECT COUNT(*) count FROM jobs WHERE status IN ('pending_review','changes_requested','draft')"
-        ];
-        $stats = [];
-        foreach ($queries as $key => $sql) { $this->db->query($sql); $stats[$key] = (int)$this->db->single()->count; }
-        $summary = [];
-        foreach (['published','pending_review','changes_requested','rejected','closed','reported'] as $status) {
-            $statusSql = $status === 'published' ? "status IN ('published','open')" : ($status === 'pending_review' ? "status IN ('pending_review','draft')" : 'status = :status');
-            $this->db->query("SELECT COUNT(*) count FROM jobs WHERE {$statusSql}"); if (!in_array($status, ['published','pending_review'], true)) $this->db->bind(':status', $status); $summary[$status === 'pending_review' ? 'pending' : $status] = (int)$this->db->single()->count;
+        $can=fn($module)=>!empty($permissions[$module]['view']);
+        $stats=[];
+        if($can('users'))$stats['total_teachers']=$this->count('initkey',"role='teacher' AND status<>'deleted'");
+        if($can('schools'))$stats['total_schools']=$this->count('schools');
+        $out=['stats'=>$stats];
+        if($can('jobs')){
+            $out['stats']['active_jobs']=$this->count('jobs',"status IN ('published','open')");
+            $out['stats']['pending_reviews']=$this->count('jobs',"status IN ('pending_review','changes_requested','draft')");
+            $summary=[];
+            foreach(['published','pending_review','changes_requested','rejected','closed','reported'] as $status){
+                $statusSql=$status==='published'?"status IN ('published','open')":($status==='pending_review'?"status IN ('pending_review','draft')":'status = :status');
+                $this->db->query("SELECT COUNT(*) count FROM jobs WHERE {$statusSql}");
+                if(!in_array($status,['published','pending_review'],true))$this->db->bind(':status',$status);
+                $summary[$status==='pending_review'?'pending':$status]=(int)$this->db->single()->count;
+            }
+            $out['job_summary']=$summary;
+            $this->db->query("SELECT jobs.job_id,jobs.title,schools.school_name,jobs.created_at submitted_at,jobs.status FROM jobs LEFT JOIN schools ON schools.school_id=jobs.school_id WHERE jobs.status IN ('pending_review','changes_requested','draft') ORDER BY jobs.created_at DESC LIMIT 20");
+            $out['pending_jobs']=$this->db->resultSet();
         }
-        $this->db->query("SELECT jobs.job_id, jobs.title, schools.school_name, jobs.created_at submitted_at, jobs.status FROM jobs LEFT JOIN schools ON schools.school_id=jobs.school_id WHERE jobs.status IN ('pending_review','changes_requested','draft') ORDER BY jobs.created_at DESC LIMIT 20");
-        $pending = $this->db->resultSet();
-        $this->db->query("SELECT audit_id activity_id, actor_user_id actor_id, action, entity_type, entity_id, reason description, created_at FROM internal_audit_logs ORDER BY created_at DESC LIMIT 20");
-        $activity = $this->db->resultSet();
-        return ['stats' => $stats, 'job_summary' => $summary, 'quick_stats' => ['verification_requests' => $this->count('schools', "verification_status='pending'"), 'new_reports' => $this->count('internal_reports', "status='new'")], 'pending_jobs' => $pending, 'recent_activity' => $activity];
+        $quick=[];
+        if($can('verification')&&$can('schools'))$quick['verification_requests']=$this->count('schools',"verification_status='pending'");
+        if($can('reports'))$quick['new_reports']=$this->count('internal_reports',"status='new'");
+        if($quick)$out['quick_stats']=$quick;
+        // Recent activity aggregates multiple modules; only Super Admin can see this global feed.
+        // Never expose historical free-form audit payloads or reasons.
+        if($isSuper){
+            $this->db->query("SELECT audit_id activity_id,actor_user_id actor_id,action,entity_type,entity_id,created_at FROM internal_audit_logs ORDER BY created_at DESC LIMIT 20");
+            $out['recent_activity']=$this->db->resultSet();
+        }
+        return $out;
     }
 
     private function count($table, $where = '1=1')
@@ -114,11 +126,12 @@ class InternalAdmin
         return ['jobs' => $this->db->resultSet(), 'pagination' => $this->pagination($page, $per, $total)];
     }
 
-    public function job($jobId)
+    public function job($jobId,array $permissions)
     {
-        $this->db->query('SELECT jobs.*, schools.school_name, schools.school_type, schools.address, schools.state, schools.country, schools.verification_status, schools.admin_status FROM jobs LEFT JOIN schools ON schools.school_id=jobs.school_id WHERE jobs.job_id=:job_id'); $this->db->bind(':job_id', $jobId); $job = $this->db->single(); if (!$job) return false;
+        $schoolFields=!empty($permissions['schools']['view'])?', schools.school_type, schools.address, schools.state, schools.country, schools.verification_status, schools.admin_status':'';
+        $this->db->query("SELECT jobs.*, schools.school_name{$schoolFields} FROM jobs LEFT JOIN schools ON schools.school_id=jobs.school_id WHERE jobs.job_id=:job_id"); $this->db->bind(':job_id', $jobId); $job = $this->db->single(); if (!$job) return false;
         $this->db->query('SELECT * FROM internal_job_review_history WHERE job_id=:job_id ORDER BY created_at DESC'); $this->db->bind(':job_id', $jobId); $job->review_history = $this->db->resultSet();
-        $this->db->query("SELECT COUNT(*) count FROM applications WHERE job_id=:job_id"); $this->db->bind(':job_id', $jobId); $job->application_count = (int)$this->db->single()->count;
+        if(!empty($permissions['applications']['view'])){$this->db->query("SELECT COUNT(*) count FROM applications WHERE job_id=:job_id"); $this->db->bind(':job_id',$jobId);$job->application_count=(int)$this->db->single()->count;}
         return $job;
     }
 
@@ -134,20 +147,22 @@ class InternalAdmin
         $this->db->commit(); return ['job_id'=>$jobId,'status'=>$status];
     }
 
-    public function schools($filters)
+    public function schools($filters,array $permissions)
     {
         $page=$this->page($filters['page']??1);$per=$this->perPage($filters['per_page']??20);$offset=($page-1)*$per;$where=["1=1"]; $bind=[];
         if (!empty($filters['status'])) {$where[]='schools.admin_status=:status';$bind[':status']=$filters['status'];} if (!empty($filters['search'])) {$where[]='(schools.school_name LIKE :search OR schools.email LIKE :email)';$bind[':search']='%'.$filters['search'].'%';$bind[':email']='%'.$filters['search'].'%';} if (!empty($filters['location'])) {$where[]='(schools.lga LIKE :location OR schools.state LIKE :state OR schools.address LIKE :address)';$v='%'.$filters['location'].'%';$bind[':location']=$v;$bind[':state']=$v;$bind[':address']=$v;}
         $w=implode(' AND ',$where);$this->db->query("SELECT COUNT(*) count FROM schools WHERE {$w}");foreach($bind as $k=>$v)$this->db->bind($k,$v);$total=(int)$this->db->single()->count;
-        $this->db->query("SELECT schools.school_id school_id, schools.school_name, schools.school_type, schools.email, schools.phone, schools.address, schools.lga city, schools.state, schools.country, schools.created_at joined_at, schools.admin_status status, schools.verification_status, schools.created_at, (SELECT COUNT(*) FROM jobs j WHERE j.school_id=schools.school_id AND j.status IN ('published','open')) active_jobs, (SELECT COUNT(*) FROM jobs j WHERE j.school_id=schools.school_id AND j.status='closed') closed_jobs, (SELECT COUNT(*) FROM applications a JOIN jobs j2 ON j2.job_id=a.job_id WHERE j2.school_id=schools.school_id) applications_count FROM schools WHERE {$w} ORDER BY schools.created_at DESC LIMIT :limit OFFSET :offset");foreach($bind as $k=>$v)$this->db->bind($k,$v);$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);$rows=$this->db->resultSet();return ['schools'=>$rows,'pagination'=>$this->pagination($page,$per,$total)];
+        $jobCounts=!empty($permissions['jobs']['view'])?", (SELECT COUNT(*) FROM jobs j WHERE j.school_id=schools.school_id AND j.status IN ('published','open')) active_jobs, (SELECT COUNT(*) FROM jobs j WHERE j.school_id=schools.school_id AND j.status='closed') closed_jobs":"";
+        $appCount=!empty($permissions['applications']['view'])?", (SELECT COUNT(*) FROM applications a JOIN jobs j2 ON j2.job_id=a.job_id WHERE j2.school_id=schools.school_id) applications_count":"";
+        $this->db->query("SELECT schools.school_id school_id, schools.school_name, schools.school_type, schools.email, schools.phone, schools.address, schools.lga city, schools.state, schools.country, schools.created_at joined_at, schools.admin_status status, schools.verification_status, schools.created_at{$jobCounts}{$appCount} FROM schools WHERE {$w} ORDER BY schools.created_at DESC LIMIT :limit OFFSET :offset");foreach($bind as $k=>$v)$this->db->bind($k,$v);$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);$rows=$this->db->resultSet();return ['schools'=>$rows,'pagination'=>$this->pagination($page,$per,$total)];
     }
 
-    public function school($id){$this->db->query('SELECT schools.*,schools.school_id AS user_id,schools.admin_status user_status,schools.created_at joined_at FROM schools WHERE schools.school_id=:user_id OR schools.profile_id=:profile_id');$this->db->bind(':user_id',$id);$this->db->bind(':profile_id',$id);$school=$this->db->single();if(!$school)return false;$this->db->query('SELECT * FROM jobs WHERE school_id=:school_id ORDER BY created_at DESC LIMIT 20');$this->db->bind(':school_id',$school->user_id);$school->recent_jobs=$this->db->resultSet();return $school;}
+    public function school($id,array $permissions){$this->db->query('SELECT schools.*,schools.school_id AS user_id,schools.admin_status user_status,schools.created_at joined_at FROM schools WHERE schools.school_id=:user_id OR schools.profile_id=:profile_id');$this->db->bind(':user_id',$id);$this->db->bind(':profile_id',$id);$school=$this->db->single();if(!$school)return false;if(!empty($permissions['jobs']['view'])){$this->db->query('SELECT * FROM jobs WHERE school_id=:school_id ORDER BY created_at DESC LIMIT 20');$this->db->bind(':school_id',$school->user_id);$school->recent_jobs=$this->db->resultSet();}return $school;}
 
     public function updateSchoolStatus($id,$actor,$status,$reason){$this->db->query('SELECT admin_status FROM schools WHERE school_id=:user_id OR profile_id=:profile_id');$this->db->bind(':user_id',$id);$this->db->bind(':profile_id',$id);$row=$this->db->single();if(!$row||!in_array($status,['active','suspended'],true))return false;$this->db->query('UPDATE schools SET admin_status=:status WHERE school_id=:user_id OR profile_id=:profile_id');$this->db->bind(':status',$status);$this->db->bind(':user_id',$id);$this->db->bind(':profile_id',$id);$this->db->execute();$this->db->query('SELECT school_id AS user_id FROM schools WHERE school_id=:user_id OR profile_id=:profile_id');$this->db->bind(':user_id',$id);$this->db->bind(':profile_id',$id);$school=$this->db->single();$this->db->query('INSERT INTO internal_school_status_history (history_id,school_id,actor_id,previous_status,new_status,reason) VALUES (:history,:school,:actor,:previous,:new_status,:reason)');foreach([':history'=>$this->id('SCH'),':school'=>$school->user_id,':actor'=>$actor,':previous'=>$row->admin_status,':new_status'=>$status,':reason'=>$reason] as $k=>$v)$this->db->bind($k,$v);$this->db->execute();(new Notification())->create(null,'School status updated','Your school account is now '.$status,'system',$school->user_id,'school',$school->user_id);return ['school_id'=>$school->user_id,'status'=>$status];}
 
     public function teachers($filters){$page=$this->page($filters['page']??1);$per=$this->perPage($filters['per_page']??20);$offset=($page-1)*$per;$this->db->query("SELECT COUNT(*) count FROM initkey WHERE role='teacher' AND status<>'deleted'");$total=(int)$this->db->single()->count;$this->db->query("SELECT initkey.user_id,initkey.full_name,initkey.email,initkey.phone,initkey.created_at joined_at,initkey.status,teacher_profiles.role_title professional_title,teacher_profiles.skills primary_subject,teacher_profiles.location,teacher_profiles.trcn_status verification_status,teacher_profiles.profile_visibility FROM initkey LEFT JOIN teacher_profiles ON teacher_profiles.user_id=initkey.user_id WHERE initkey.role='teacher' AND initkey.status<>'deleted' ORDER BY initkey.created_at DESC LIMIT :limit OFFSET :offset");$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);return ['teachers'=>$this->db->resultSet(),'pagination'=>$this->pagination($page,$per,$total)];}
-    public function teacher($id){$this->db->query('SELECT initkey.user_id,initkey.full_name,initkey.email,initkey.phone,initkey.created_at joined_at,initkey.status,teacher_profiles.* FROM initkey LEFT JOIN teacher_profiles ON teacher_profiles.user_id=initkey.user_id WHERE initkey.user_id=:id AND initkey.role="teacher"');$this->db->bind(':id',$id);$row=$this->db->single();if(!$row)return false;$this->db->query('SELECT application_id,job_id,status,created_at applied_at,updated_at FROM applications WHERE teacher_id=:id ORDER BY created_at DESC LIMIT 20');$this->db->bind(':id',$id);$row->recent_applications=$this->db->resultSet();return $row;}
+    public function teacher($id,array $permissions){$this->db->query('SELECT initkey.user_id,initkey.full_name,initkey.email,initkey.phone,initkey.created_at joined_at,initkey.status,teacher_profiles.* FROM initkey LEFT JOIN teacher_profiles ON teacher_profiles.user_id=initkey.user_id WHERE initkey.user_id=:id AND initkey.role="teacher"');$this->db->bind(':id',$id);$row=$this->db->single();if(!$row)return false;if(!empty($permissions['applications']['view'])){$this->db->query('SELECT application_id,job_id,status,created_at applied_at,updated_at FROM applications WHERE teacher_id=:id ORDER BY created_at DESC LIMIT 20');$this->db->bind(':id',$id);$row->recent_applications=$this->db->resultSet();}return $row;}
     public function teacherApplications($id,$filters){$page=$this->page($filters['page']??1);$per=$this->perPage($filters['per_page']??20);$offset=($page-1)*$per;$this->db->query('SELECT COUNT(*) count FROM applications WHERE teacher_id=:id');$this->db->bind(':id',$id);$total=(int)$this->db->single()->count;$this->db->query('SELECT applications.application_id,applications.job_id,jobs.title job_title,schools.school_name,applications.status application_status,applications.created_at applied_at,applications.updated_at FROM applications JOIN jobs ON jobs.job_id=applications.job_id JOIN schools ON schools.school_id=jobs.school_id WHERE applications.teacher_id=:id ORDER BY applications.created_at DESC LIMIT :limit OFFSET :offset');$this->db->bind(':id',$id);$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);return ['applications'=>$this->db->resultSet(),'pagination'=>$this->pagination($page,$per,$total)];}
     public function updateTeacherStatus($id,$actor,$status,$reason){$this->db->query('SELECT status FROM initkey WHERE user_id=:id AND role="teacher"');$this->db->bind(':id',$id);$row=$this->db->single();if(!$row||!in_array($status,['active','suspended'],true))return false;$this->db->query('UPDATE initkey SET status=:status,active=:active WHERE user_id=:id');$this->db->bind(':status',$status);$this->db->bind(':active',$status==='active'?1:0);$this->db->bind(':id',$id);$this->db->execute();$this->db->query('INSERT INTO internal_teacher_status_history (history_id,teacher_id,actor_id,previous_status,new_status,reason) VALUES (:history,:teacher,:actor,:previous,:new_status,:reason)');foreach([':history'=>$this->id('TEA'),':teacher'=>$id,':actor'=>$actor,':previous'=>$row->status,':new_status'=>$status,':reason'=>$reason] as $k=>$v)$this->db->bind($k,$v);$this->db->execute();return ['user_id'=>$id,'status'=>$status];}
 
