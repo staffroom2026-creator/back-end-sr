@@ -42,7 +42,7 @@ class Application
     public function apply($jobId, $teacherId, $coverLetter, $cvUrl = null, $additionalInfo = null)
     {
         $applicationId = hash('sha256', uniqid('', true) . microtime(true));
-        $this->db->query("INSERT INTO applications (application_id, job_id, teacher_id, status, cover_letter, cv_url, additional_info) VALUES (:application_id, :job_id, :teacher_id, 'submitted', :cover_letter, :cv_url, :additional_info)");
+        $this->db->query("INSERT INTO applications (application_id, job_id, teacher_id, status, cover_letter, cv_url, additional_info) SELECT :application_id, j.job_id, :teacher_id, 'submitted', :cover_letter, :cv_url, :additional_info FROM jobs j WHERE j.job_id=:job_id AND (j.application_type<>'B' OR j.status='open')");
         $this->db->bind(':application_id', $applicationId);
         $this->db->bind(':job_id', $jobId);
         $this->db->bind(':teacher_id', $teacherId);
@@ -50,7 +50,7 @@ class Application
         $this->db->bind(':cv_url', $cvUrl);
         $this->db->bind(':additional_info', $additionalInfo !== null ? trim($additionalInfo) : null);
 
-        if ($this->db->execute()) {
+        if ($this->db->execute() && $this->db->rowCount()>0) {
             return $applicationId;
         }
         return false;

@@ -84,8 +84,10 @@ class ManagedRecruitment {
                 $jid=$this->id('JOB');$ids[]=$jid;
                 $this->q("INSERT INTO jobs(job_id,school_id,created_by_user_id,batch_id,publisher_type,application_type,title,description,role_type,employment_type,location,teaching_level,required_experience,salary_range,required_qualification,requirements,responsibilities,application_deadline,status) VALUES(?,?,?,?,'staffroom','B',?,?,?,?,?,?,?,?,?,?,?,?,'open')",array_merge([$jid,$schoolId,$actor,$id],array_values($j)));
             }
+            if(class_exists('AdminProcess',false))AdminProcess::effect($this->db,$id);
             return ['batch_id'=>$id,'job_ids'=>$ids,'registered'=>(bool)$s->registered,'duplicate'=>false];
         });
+        if(class_exists('AdminProcess',false))AdminProcess::committed();
         // Publication is atomic; SMTP delivery is a separately reported result.
         $result['delivery']=$result['registered']?'registered_school':'not_sent';
         if(!$result['registered']&&!$result['duplicate']){
@@ -119,7 +121,7 @@ class ManagedRecruitment {
                 }
             }
             $g=$this->eligible($id,true);
-            if($batchId){$batch=$this->one('SELECT batch_id FROM job_batches WHERE batch_id=? AND school_id=?',[$batchId,$schoolId]);if(!$batch)throw new DomainException('Batch unavailable');}
+            if($batchId){$batch=$this->one('SELECT batch_id FROM job_batches WHERE batch_id=? AND school_id=? AND reversed_at IS NULL',[$batchId,$schoolId]);if(!$batch)throw new DomainException('Batch unavailable');}
             return $this->newLink($g,$batchId,$batchId?'publication':'new_link');
         });return $this->deliverLink($mail);
     }

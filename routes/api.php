@@ -339,6 +339,11 @@ return [
     'PATCH /api/internal-admin/notifications/read-all' => ['action' => 'InternalAdminController@notificationReadAll', 'middleware' => ['auth', 'role:police']],
     'GET /api/internal-admin/settings' => ['action' => 'InternalAdminController@settings', 'middleware' => ['auth', 'role:police']],
     'PATCH /api/internal-admin/settings' => ['action' => 'InternalAdminController@updateSettings', 'middleware' => ['auth', 'role:police']],
+    'POST /api/internal-admin/process-observations' => ['action'=>'AdminProcessController@observe','middleware'=>['auth','role:police','rate_limit:moderation']],
+    'GET /api/internal-admin/processes' => ['action'=>'AdminProcessController@listing','middleware'=>['auth','role:police']],
+    'GET /api/internal-admin/process-reversals/{id}' => ['action'=>'AdminProcessController@impact','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/process-reversals/{id}/challenge' => ['action'=>'AdminProcessController@challenge','middleware'=>['auth','role:police']],
+    'POST /api/internal-admin/process-reversals/{id}/confirm' => ['action'=>'AdminProcessController@reverse','middleware'=>['auth','role:police']],
     'GET /api/internal-admin/audit-log' => ['action' => 'InternalAdminController@auditLog', 'middleware' => ['auth', 'role:police']],
     'POST /api/internal-admin/invitations/accept' => ['action' => 'InternalAdminActivationController@activate', 'middleware' => []],
 

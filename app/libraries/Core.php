@@ -92,6 +92,15 @@ class Core
             if (!($method === 'GET' && $normalizedPath === '/health' && $matchedRoute === 'Health@index') && !(($method === 'POST' && in_array($normalizedPath, $publicAuthPaths, true)) || ($matchedRoute && in_array($matchedRoute,$restrictedRoutes,true)))) {
                 AuthMiddleware::authenticate();
             }
+            // Record authenticated admin mutations before permission/body validation.
+            // The route template is trusted metadata; never capture URL or request body.
+            if ($matchedRoute && in_array($method,['POST','PATCH','PUT','DELETE'],true)
+                && strpos($normalizedPath,'/internal-admin/')===0 && $matchedRoute!=='AdminProcessController@observe'
+                && (AuthMiddleware::$user->role??null)==='police') {
+                require_once __DIR__.'/../models/AdminProcess.php';
+                AdminProcess::start(AuthMiddleware::$user->user_id,$matchedRoute,$this->params[0]??null);
+                header('X-Staffroom-Process-ID: '.AdminProcess::id());
+            }
             // Execute middleware configured in routes/api.php if matched
             if (!empty($matchedMiddleware)) {
                 foreach ((array)$matchedMiddleware as $mw) {
@@ -146,6 +155,8 @@ class Core
                 }
             }
 
+            // Admin controllers are accessible only through declared routes and middleware.
+            if (!$matchedRoute && in_array(strtolower($this->currentController),['adminprocesscontroller','managedrecruitmentcontroller','internaladmincontroller'],true)) Response::error('Endpoint not found',404);
             // Block legacy Users controller
             if (strcasecmp($this->currentController, 'Users') === 0 || strcasecmp($this->currentController, 'UsersController') === 0) {
                 Response::error('Endpoint not found', 404);

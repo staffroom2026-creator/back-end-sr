@@ -311,7 +311,7 @@ class Job
                     application_deadline = :application_deadline,
                     is_featured = :is_featured,
                     status = :status 
-                WHERE job_id = :id AND school_id = :school_id";
+                WHERE job_id = :id AND school_id = :school_id AND NOT EXISTS (SELECT 1 FROM job_batches b WHERE b.batch_id=jobs.batch_id AND b.reversed_at IS NOT NULL)";
 
         $this->db->query($sql);
         $this->db->bind(':title', isset($data['title']) ? trim($data['title']) : $current->title);
@@ -336,7 +336,7 @@ class Job
 
     public function publishJob($id, $schoolId, $userId)
     {
-        $this->db->query("UPDATE jobs SET status = 'open' WHERE job_id = :id AND school_id = :school_id AND status IN ('draft', 'pending_review')");
+        $this->db->query("UPDATE jobs SET status = 'open' WHERE job_id = :id AND school_id = :school_id AND status IN ('draft', 'pending_review') AND NOT EXISTS (SELECT 1 FROM job_batches b WHERE b.batch_id=jobs.batch_id AND b.reversed_at IS NOT NULL)");
         $this->db->bind(':id', $id);
         $this->db->bind(':school_id', $schoolId);
 
