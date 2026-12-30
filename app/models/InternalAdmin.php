@@ -166,8 +166,82 @@ class InternalAdmin
     public function teacherApplications($id,$filters){$page=$this->page($filters['page']??1);$per=$this->perPage($filters['per_page']??20);$offset=($page-1)*$per;$this->db->query('SELECT COUNT(*) count FROM applications WHERE teacher_id=:id');$this->db->bind(':id',$id);$total=(int)$this->db->single()->count;$this->db->query('SELECT applications.application_id,applications.job_id,jobs.title job_title,schools.school_name,applications.status application_status,applications.created_at applied_at,applications.updated_at FROM applications JOIN jobs ON jobs.job_id=applications.job_id JOIN schools ON schools.school_id=jobs.school_id WHERE applications.teacher_id=:id ORDER BY applications.created_at DESC LIMIT :limit OFFSET :offset');$this->db->bind(':id',$id);$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);return ['applications'=>$this->db->resultSet(),'pagination'=>$this->pagination($page,$per,$total)];}
     public function updateTeacherStatus($id,$actor,$status,$reason){$this->db->query('SELECT status FROM initkey WHERE user_id=:id AND role="teacher"');$this->db->bind(':id',$id);$row=$this->db->single();if(!$row||!in_array($status,['active','suspended'],true))return false;$this->db->query('UPDATE initkey SET status=:status,active=:active WHERE user_id=:id');$this->db->bind(':status',$status);$this->db->bind(':active',$status==='active'?1:0);$this->db->bind(':id',$id);$this->db->execute();$this->db->query('INSERT INTO internal_teacher_status_history (history_id,teacher_id,actor_id,previous_status,new_status,reason) VALUES (:history,:teacher,:actor,:previous,:new_status,:reason)');foreach([':history'=>$this->id('TEA'),':teacher'=>$id,':actor'=>$actor,':previous'=>$row->status,':new_status'=>$status,':reason'=>$reason] as $k=>$v)$this->db->bind($k,$v);$this->db->execute();return ['user_id'=>$id,'status'=>$status];}
 
-    public function admins($filters){$page=$this->page($filters['page']??1);$per=$this->perPage($filters['per_page']??20);$offset=($page-1)*$per;$this->db->query("SELECT COUNT(*) count FROM initkey WHERE role='police'");$total=(int)$this->db->single()->count;$this->db->query("SELECT initkey.user_id admin_id,initkey.full_name,initkey.email,initkey.role,internal_admin_profiles.admin_role,internal_admin_profiles.permissions,internal_admin_profiles.status,internal_admin_profiles.last_active_at,initkey.created_at FROM initkey LEFT JOIN internal_admin_profiles ON internal_admin_profiles.user_id=initkey.user_id WHERE initkey.role='police' ORDER BY initkey.created_at DESC LIMIT :limit OFFSET :offset");$this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);return ['admins'=>$this->db->resultSet(),'pagination'=>$this->pagination($page,$per,$total)];}
-    public function invitations($filters){$this->db->query('SELECT invitation_id,first_name,last_name,email,admin_role,status,expires_at,invited_by,created_at FROM internal_admin_invitations ORDER BY created_at DESC');return $this->db->resultSet();}
+    // One current roster definition for the totals, rows and pending invitation chip.
+    // An expired, exhausted, accepted or superseded invitation cannot be activated.
+    private function currentAdminRosterSql()
+    {
+        $accounts="SELECT 'admin' AS record_type,u.user_id AS admin_id,NULL AS invitation_id,u.full_name,u.email,u.role,p.admin_role,p.permissions,
+                    CASE WHEN p.status='suspended' OR u.status='suspended' THEN 'suspended' ELSE 'active' END AS status,
+                    p.last_active_at,u.created_at,NULL AS expires_at,NULL AS invited_by,NULL AS delivery_status
+                    FROM internal_admin_profiles p JOIN initkey u ON u.user_id=p.user_id
+                    JOIN internal_admin_roles r ON r.role_name=p.admin_role
+                    WHERE u.role='police' AND u.status<>'deleted' AND u.deleted_at IS NULL AND p.status IN ('active','suspended')
+                    AND ((p.status='active' AND u.status='active' AND u.active=1) OR p.status='suspended' OR u.status='suspended')";
+        $pending="SELECT 'invitation' AS record_type,i.invitation_id AS admin_id,i.invitation_id,
+                    CONCAT_WS(' ',i.first_name,i.last_name) AS full_name,i.email,'police' AS role,i.admin_role,i.permissions,'pending' AS status,
+                    NULL AS last_active_at,i.created_at,i.expires_at,i.invited_by,i.delivery_status
+                    FROM (SELECT src.*,ROW_NUMBER() OVER (PARTITION BY LOWER(TRIM(src.email)) ORDER BY src.created_at DESC,src.invitation_id DESC) AS row_rank
+                          FROM internal_admin_invitations src JOIN internal_admin_roles r ON r.role_name=src.admin_role
+                          WHERE src.status='pending' AND src.expires_at>UTC_TIMESTAMP() AND src.accepted_by IS NULL
+                          AND src.temporary_password_hash IS NOT NULL AND src.activation_attempts<5 AND src.admin_role<>'Super Admin'
+                          AND NOT EXISTS(SELECT 1 FROM initkey u WHERE LOWER(TRIM(u.email))=LOWER(TRIM(src.email)))) i
+                    WHERE i.row_rank=1";
+        return $accounts.' UNION ALL '.$pending;
+    }
+
+    public function admins($filters)
+    {
+        $per=$this->perPage($filters['per_page']??20);
+        $page=$this->page($filters['page']??1);
+        $includeInvitations=filter_var($filters['include_invitations']??false,FILTER_VALIDATE_BOOLEAN);
+        $roster=$this->currentAdminRosterSql();
+        $where=[];$bind=[];
+        if(!$includeInvitations)$where[]="record_type='admin'";
+        $status=strtolower(trim((string)($filters['status']??'')));
+        if(in_array($status,['active','suspended','pending'],true)){$where[]='status=:filter_status';$bind[':filter_status']=$status;}
+        if(is_string($filters['role']??null)&&trim($filters['role'])!==''){$where[]='admin_role=:filter_role';$bind[':filter_role']=trim($filters['role']);}
+        $search=is_string($filters['search']??null)?mb_substr(trim($filters['search']),0,255):'';
+        if($search!==''){
+            $where[]='(full_name LIKE :name_search OR email LIKE :email_search OR admin_role LIKE :role_search)';
+            foreach([':name_search',':email_search',':role_search'] as $key)$bind[$key]='%'.$search.'%';
+        }
+        if(($filters['time']??null)==='recent')$where[]='created_at>=UTC_TIMESTAMP()-INTERVAL 30 DAY';
+        $whereSql=$where?' WHERE '.implode(' AND ',$where):'';
+        $this->db->beginTransaction();
+        try{
+            $this->db->query("SELECT COUNT(*) AS total_admins,
+                COALESCE(SUM(status='active'),0) AS active_admins,
+                COALESCE(SUM(status='pending'),0) AS pending_invitations,
+                COALESCE(SUM(status='suspended'),0) AS suspended_admins FROM ({$roster}) roster");
+            $summary=(array)$this->db->single();
+            foreach($summary as $key=>$value)$summary[$key]=(int)$value;
+            $this->db->query("SELECT COUNT(*) count FROM ({$roster}) roster{$whereSql}");
+            foreach($bind as $key=>$value)$this->db->bind($key,$value);
+            $total=(int)$this->db->single()->count;
+            $page=min($page,max(1,(int)ceil($total/$per)));$offset=($page-1)*$per;
+            $this->db->query("SELECT * FROM ({$roster}) roster{$whereSql} ORDER BY (record_type='invitation') DESC,created_at DESC,admin_id DESC LIMIT :limit OFFSET :offset");
+            foreach($bind as $key=>$value)$this->db->bind($key,$value);
+            $this->db->bind(':limit',$per,PDO::PARAM_INT);$this->db->bind(':offset',$offset,PDO::PARAM_INT);
+            $rows=$this->db->resultSet();
+            $this->db->commit();
+            return ['admins'=>array_values(array_filter($rows,fn($row)=>$row->record_type==='admin')),
+                    'invitations'=>array_values(array_filter($rows,fn($row)=>$row->record_type==='invitation')),
+                    'roster'=>$rows,'summary'=>$summary,'pagination'=>$this->pagination($page,$per,$total)];
+        }catch(Throwable $e){$this->db->rollBack();throw $e;}
+    }
+
+    public function invitations($filters)
+    {
+        // Preserve invitation history; only a currently usable invitation is reported as pending.
+        $roster=$this->currentAdminRosterSql();
+        $this->db->query("SELECT i.invitation_id,i.first_name,i.last_name,i.email,i.admin_role,
+                          CASE WHEN i.status='pending' AND i.expires_at<=UTC_TIMESTAMP() THEN 'expired'
+                               WHEN i.status='pending' AND roster.invitation_id IS NULL THEN 'unavailable' ELSE i.status END AS status,
+                          i.status AS stored_status,i.expires_at,i.invited_by,i.created_at,i.delivery_status
+                          FROM internal_admin_invitations i LEFT JOIN ({$roster}) roster ON roster.invitation_id=i.invitation_id
+                          ORDER BY i.created_at DESC,i.invitation_id DESC");
+        return $this->db->resultSet();
+    }
     public function createInvitation($data,$actor){$this->db->query("SELECT invitation_id FROM internal_admin_invitations WHERE email=:email AND status='pending' AND expires_at>NOW()");$this->db->bind(':email',$data['email']);if($this->db->single())return false;$token=bin2hex(random_bytes(32));$id=$this->id('INV');$this->db->query('INSERT INTO internal_admin_invitations (invitation_id,first_name,last_name,email,admin_role,permissions,token_hash,expires_at,invited_by) VALUES (:id,:first,:last,:email,:role,:permissions,:hash,DATE_ADD(NOW(),INTERVAL 72 HOUR),:actor)');foreach([':id'=>$id,':first'=>$data['first_name'],':last'=>$data['last_name'],':email'=>$data['email'],':role'=>$data['admin_role'],':permissions'=>json_encode($data['permissions']??[]),':hash'=>hash('sha256',$token),':actor'=>$actor] as $k=>$v)$this->db->bind($k,$v);$this->db->execute();return ['invitation_id'=>$id,'token'=>$token,'expires_in'=>259200];}
     public function updateInvitation($id,$status){$this->db->query('UPDATE internal_admin_invitations SET status=:status WHERE invitation_id=:id AND status="pending"');$this->db->bind(':status',$status);$this->db->bind(':id',$id);return $this->db->execute()&&$this->db->rowCount()>0;}
     public function acceptInvitation($token, $password)
