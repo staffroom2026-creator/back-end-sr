@@ -1,5 +1,9 @@
 <?php
 
+// A cached response for one browser origin must not be reused for another.
+header('Vary: Origin', false);
+header('Cache-Control: no-store, private');
+
 if (isset($_SERVER['HTTP_ORIGIN'])) {
     // Whitelist specific origins — add production domains via CORS_ORIGINS env variable
     $allowedOrigins = [
@@ -39,10 +43,11 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-W
 header("Access-Control-Expose-Headers: Content-Length, X-JSON");
 
 // Caching and other headers
-header("Access-Control-Max-Age: 86400"); // Cache preflight response for 24 hours
+header("Access-Control-Max-Age: 600"); // Recheck the origin policy within ten minutes
 
 // Handle preflight OPTIONS requests
 if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    header('Vary: Access-Control-Request-Method, Access-Control-Request-Headers', false);
     header("HTTP/1.1 204 No Content");
     exit();
 }

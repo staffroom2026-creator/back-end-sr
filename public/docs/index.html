@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#FAF9F6">
+  <meta name="description" content="Staffroom API documentation for connecting teachers, schools and education recruitment workflows.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Staffroom API — Developer documentation</title>
+  <link rel="icon" type="image/png" href="/docs/assets/favicon.png">
+  <link rel="stylesheet" href="/docs/styles.css">
+  <script defer src="/docs/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to documentation</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a href="/" class="brand"><img src="/docs/assets/logo.webp" alt="Staffroom"><span class="brand-divider"></span><span>Developers</span></a>
+      <nav aria-label="Main navigation" class="main-nav">
+        <a href="#quickstart">Quickstart</a><a href="#reference">API reference</a><a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+      <a href="https://staffroomng.com" class="site-link">Staffroom website <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main id="main-content">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-content">
+        <span class="eyebrow"><span class="dot" aria-hidden="true"></span> Staffroom developer documentation</span>
+        <h1 id="hero-title">Connecting education.<br><span>Built for integration.</span></h1>
+        <p class="hero-copy">Build on the platform that brings teachers, schools and meaningful career opportunities together. Explore how Staffroom’s REST API powers school onboarding, hiring and secure recruitment workflows.</p>
+        <div class="hero-actions">
+          <a href="#quickstart" class="button primary">Get started <span aria-hidden="true">→</span></a>
+          <a href="#reference" class="button secondary">Explore endpoints</a>
+        </div>
+        <div class="hero-tags"><span>REST + JSON</span><span>Role-based access</span><span>v1 reference</span></div>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="visual-grid">
+          <img class="photo photo-one" src="/docs/assets/education-1.webp" alt="" width="320" height="250">
+          <img class="photo photo-two" src="/docs/assets/education-2.webp" alt="" width="240" height="170">
+          <img class="photo photo-three" src="/docs/assets/education-3.webp" alt="" width="240" height="210">
+        </div>
+        <div class="visual-badge"><span class="visual-badge-icon">S</span><span><strong>One platform.</strong><small>Connected recruitment.</small></span></div>
+      </div>
+    </section>
+    <section class="platform wrap" aria-label="What Staffroom does">
+      <article class="feature"><span class="feature-number">01 / Teachers</span><h2>Find the right opportunity.</h2><p>Professional profiles, saved jobs, applications and interview responses in one workflow.</p></article>
+      <article class="feature"><span class="feature-number">02 / Schools</span><h2>Build your teaching team.</h2><p>Find or register an institution, post vacancies and manage applications with scoped access.</p></article>
+      <article class="feature"><span class="feature-number">03 / Recruitment</span><h2>Make hiring simpler.</h2><p>Managed recruitment supports secure, school-specific applicant review without a full dashboard login.</p></article>
+    </section>
+
+    <div class="wrap docs-layout">
+      <aside class="side-nav">
+        <nav aria-label="Documentation sections">
+          <span class="nav-label">GETTING STARTED</span>
+          <a href="#environments">Environments</a><a href="#quickstart">Quickstart</a><a href="#authentication">Authentication</a><a href="#responses">Responses &amp; errors</a>
+          <span class="nav-label">API REFERENCE</span>
+          <a href="#accounts">Accounts</a><a href="#schools">Schools &amp; profiles</a><a href="#jobs">Jobs &amp; applications</a><a href="#workflows">Recruitment</a><a href="#guest">Guest access</a>
+          <span class="nav-label">HELP</span><a href="#troubleshooting">Troubleshooting</a>
+        </nav>
+        <div class="nav-card"><span class="mini-label">IMPORTANT</span><strong>Use the test API first.</strong><p>Keep production and test credentials, tokens and records separate.</p></div>
+      </aside>
+
+      <article class="docs-content">
+        <section id="environments" class="doc-section">
+          <div class="section-kicker">01 / Environment setup</div>
+          <h2>Choose the right API.</h2>
+          <p class="section-intro">Two HTTPS API hosts support Staffroom’s development and production workflows. The v1 host is the development reference; production capabilities depend on the currently released API.</p>
+          <div class="environment-indicator" id="environment-indicator" aria-live="polite">Staffroom API reference · choose an environment below</div>
+          <div class="environment-grid">
+            <div class="environment-card recommended"><span class="pill">APIV1 · Testing</span><h3>Development</h3><p>Use for authorized development and integration checks. Test records and sessions are separate from live operations.</p><code>https://apiv1.staffroomng.com</code><a href="https://apiv1.staffroomng.com/health" class="text-link">View health response ↗</a></div>
+            <div class="environment-card"><span class="pill neutral">API · Live</span><h3>Production</h3><p>Reserved for released, authorized production traffic. Do not run exploratory write requests against the live API.</p><code>https://api.staffroomng.com</code><a href="https://api.staffroomng.com" class="text-link">Open production API ↗</a></div>
+          </div>
+          <div class="notice"><strong>Version note.</strong> The API uses the <code>/api</code> route prefix, with <code>/health</code> at the host root. “v1” here refers to the APIV1 development host, not a separate <code>/v1</code> route prefix. New school onboarding and managed recruitment routes may not yet be available on production.</div>
+        </section>
+
+        <section id="quickstart" class="doc-section">
+          <div class="section-kicker">02 / Getting started</div>
+          <h2>Make your first request.</h2>
+          <p class="section-intro">All examples are for the development host and use fictional placeholders. Examples are shown for reference only; this documentation page never submits credentials or executes API calls.</p>
+          <div class="step"><span class="step-number">1</span><div><h3>Check the service</h3><p>The public health route confirms the API responds. It does not validate your account or the readiness of every service.</p></div></div>
+          <div class="code-block"><div class="code-head"><span>TERMINAL · cURL</span><button type="button" data-copy="curl-health">Copy</button></div><pre id="curl-health"><code>curl -i 'https://apiv1.staffroomng.com/health'</code></pre></div>
+          <div class="code-block output"><div class="code-head"><span>200 OK · JSON (abridged)</span></div><pre><code>{
+  "success": true,
+  "status": true,
+  "message": "API is running",
+  "data": {
+    "status": "ok",
+    "service": "StaffRoom API"
+  }
+}</code></pre></div>
+
+          <div class="step"><span class="step-number">2</span><div><h3>Authenticate</h3><p>Use a verified, authorized test account. Send email and password as JSON. The response contains <code>data.token</code> and <code>data.user</code>; never put a real token into a public URL, source repository or support message.</p></div></div>
+          <div class="code-block"><div class="code-head"><span>POST /api/auth/login</span><button type="button" data-copy="curl-login">Copy</button></div><pre id="curl-login"><code>curl -X POST 'https://apiv1.staffroomng.com/api/auth/login' \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"developer@example.invalid",
+       "password":"YOUR_TEST_PASSWORD"}'</code></pre></div>
+
+          <div class="step"><span class="step-number">3</span><div><h3>Send a bearer-authenticated request</h3><p>Replace the placeholder token with the one returned by the test login. On a real client, keep the token in its protected session storage.</p></div></div>
+          <div class="code-block"><div class="code-head"><span>GET /api/profiles/me</span><button type="button" data-copy="curl-profile">Copy</button></div><pre id="curl-profile"><code>curl 'https://apiv1.staffroomng.com/api/profiles/me' \
+  -H 'Accept: application/json' \
+  -H 'Authorization: Bearer YOUR_TEST_TOKEN'</code></pre></div>
+          <p class="small-copy">For file uploads, use <code>multipart/form-data</code> with the fields specified by the integration; do not set a JSON content type for a multipart request.</p>
+        </section>
+
+        <section id="authentication" class="doc-section">
+          <div class="section-kicker">03 / Authentication &amp; scope</div>
+          <h2>Access matches your role.</h2>
+          <p>Staffroom uses verified user accounts and bearer tokens for its authenticated routes. School access depends on confirmed membership. A school record can exist independently of its representative; a pending claim does not grant dashboard or applicant access.</p>
+          <div class="role-grid"><div><span class="role-mark">PERSONAL</span><h3>Personal account</h3><p>Manage your own details and eligible onboarding steps.</p></div><div><span class="role-mark">TEACHER</span><h3>Teacher</h3><p>Read eligible jobs, maintain your profile and manage your applications.</p></div><div><span class="role-mark">SCHOOL</span><h3>School member</h3><p>Manage your institution’s jobs and hiring records within permitted scope.</p></div><div><span class="role-mark">STAFF</span><h3>Internal administration</h3><p>Platform operations require staff permissions. Contact the Staffroom team for internal integration access.</p></div></div>
+          <h3>Managed school guest sessions</h3>
+          <p>Eligible schools may receive a secure access link and email verification code instead of dashboard credentials. Guest sessions are browser-bound, limited to the approved school and expire after ten minutes. Use the official same-origin portal and its secure cookies; do not substitute an ordinary user bearer token or share an access link.</p>
+          <div class="notice">Email delivery and other external services in test environments may be deliberately disabled or restricted; confirm with the team before testing verification flows.</div>
+        </section>
+
+        <section id="responses" class="doc-section">
+          <div class="section-kicker">04 / Response handling</div>
+          <h2>Understand API responses.</h2>
+          <p>Standard JSON responses include <code>success</code>, <code>status</code> and <code>message</code>. Successful responses generally provide a <code>data</code> payload; some routes include compatibility fields or pagination alongside it. Treat the response body and HTTP status together.</p>
+          <div class="code-block output"><div class="code-head"><span>EXAMPLE · Authentication error</span></div><pre><code>{
+  "success": false,
+  "status": false,
+  "message": "Invalid email or password"
+}</code></pre></div>
+          <dl class="status-list">
+            <div><dt><span class="status success">200 / 201 / 202</span></dt><dd>Successful request, creation or accepted request awaiting review.</dd></div>
+            <div><dt><span class="status client">400 / 422</span></dt><dd>Invalid request data or a domain validation failure. Read the message and any errors.</dd></div>
+            <div><dt><span class="status client">401 / 403</span></dt><dd>Authentication missing or invalid, account not eligible, or permission denied.</dd></div>
+            <div><dt><span class="status client">404 / 409</span></dt><dd>Record unavailable, not found or a conflicting operation.</dd></div>
+            <div><dt><span class="status client">429</span></dt><dd>Request limit reached. Slow down before retrying.</dd></div>
+            <div><dt><span class="status server">500 / 503</span></dt><dd>Server or service unavailable. Record the time and route without including secrets.</dd></div>
+          </dl>
+          <p class="small-copy">List routes may accept <code>page</code> and <code>per_page</code>; follow each route’s response metadata rather than assuming the same limits for every list.</p>
+        </section>
+
+        <section id="reference" class="doc-section reference">
+          <div class="section-kicker">05 / API reference</div>
+          <h2>Explore the main endpoints.</h2>
+          <p>These selected v1 reference routes cover the core integration workflows. Private staff-only operations are intentionally not enumerated here. Authorization and resource ownership are always enforced by the API.</p>
+          <div class="filter-box" id="endpoint-search-wrap" hidden><label for="endpoint-search">Find an endpoint</label><input type="search" id="endpoint-search" placeholder="Search jobs, POST, school…"><span id="endpoint-count" role="status" aria-live="polite"></span></div>
+          <section class="endpoint-group" id="accounts" data-endpoint-group><h3>Accounts & authentication</h3><div class="table-scroll"><table><thead><tr><th scope="col">Method &amp; route</th><th scope="col">Access</th><th scope="col">Description</th></tr></thead><tbody><tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/register</code></td><td>Public</td><td>Register a personal teacher account.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/register_sch</code></td><td>Public</td><td>Register a school representative. Use school_onboarding: search_first for the v1 person-first flow.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/verify-email</code></td><td>Public</td><td>Verify the email address using its six-digit code.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/resend-verification</code></td><td>Public</td><td>Request another email verification code.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/login</code></td><td>Public</td><td>Sign in with email and password; returns the bearer token.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/forgot-password</code></td><td>Public</td><td>Request a password reset code.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/verify-reset-otp</code></td><td>Public</td><td>Verify the reset code before setting a new password.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/auth/reset-password</code></td><td>Reset credential</td><td>Set and confirm a new password with the reset token.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/account/profile</code></td><td>Bearer</td><td>Read your own account information.</td></tr>
+<tr data-endpoint><td><span class="method method-patch">PATCH</span><code>/api/account/profile</code></td><td>Bearer</td><td>Update your own account information.</td></tr></tbody></table></div></section>
+<section class="endpoint-group" id="schools" data-endpoint-group><h3>School onboarding & profiles</h3><div class="table-scroll"><table><thead><tr><th scope="col">Method &amp; route</th><th scope="col">Access</th><th scope="col">Description</th></tr></thead><tbody><tr data-endpoint><td><span class="method method-get">GET</span><code>/api/schools?search={term}</code></td><td>Personal user</td><td>Search existing institutions using a verified onboarding account.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/schools</code></td><td>Verified representative</td><td>Create a new school and its initial membership after confirmation (v1).</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/schools/{schoolId}/claim</code></td><td>Personal user</td><td>Submit an existing-school claim for review (v1).</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/profiles/me</code></td><td>Bearer</td><td>Read the current authenticated profile and onboarding state.</td></tr>
+<tr data-endpoint><td><span class="method method-put">PUT</span><code>/api/profiles/school</code></td><td>School member</td><td>Update your institution profile.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/profiles/upload-logo</code></td><td>School member</td><td>Upload a school logo using multipart form data.</td></tr>
+<tr data-endpoint><td><span class="method method-put">PUT</span><code>/api/profiles/teacher</code></td><td>Teacher</td><td>Update your teacher profile.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/profiles/teacher/education</code></td><td>Teacher</td><td>Read your own education entries.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/profiles/teacher/experience</code></td><td>Teacher</td><td>Read your own teaching experience.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/profiles/upload-cv</code></td><td>Teacher</td><td>Upload a CV using multipart form data.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/profiles/teacher/documents</code></td><td>Teacher</td><td>Read your supporting-document list.</td></tr></tbody></table></div></section>
+<section class="endpoint-group" id="jobs" data-endpoint-group><h3>Jobs & applications</h3><div class="table-scroll"><table><thead><tr><th scope="col">Method &amp; route</th><th scope="col">Access</th><th scope="col">Description</th></tr></thead><tbody><tr data-endpoint><td><span class="method method-get">GET</span><code>/api/jobs</code></td><td>Bearer</td><td>Browse available jobs; supports page, per_page and role-appropriate filters.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/jobs/{id}</code></td><td>Bearer</td><td>Read a vacancy by job ID.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/jobs</code></td><td>School member</td><td>Create a vacancy for the authenticated institution.</td></tr>
+<tr data-endpoint><td><span class="method method-put">PUT</span><code>/api/jobs/{id}</code></td><td>School member</td><td>Update your own vacancy.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/jobs/{id}/publish</code></td><td>School member</td><td>Publish an eligible vacancy.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/applications/apply/{jobId}</code></td><td>Teacher</td><td>Read the application requirements.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/applications/apply/{jobId}</code></td><td>Teacher</td><td>Submit an application where platform intake is available.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/applications/my-applications</code></td><td>Teacher</td><td>List your own applications.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/applications/job/{jobId}</code></td><td>School member</td><td>List applications for your institution’s vacancy.</td></tr>
+<tr data-endpoint><td><span class="method method-patch">PATCH</span><code>/api/applications/{id}/status</code></td><td>School member</td><td>Update an application for a job you own.</td></tr>
+<tr data-endpoint><td><span class="method method-patch">PATCH</span><code>/api/applications/{id}/withdraw</code></td><td>Teacher</td><td>Withdraw your own application.</td></tr></tbody></table></div></section>
+<section class="endpoint-group" id="workflows" data-endpoint-group><h3>Recruitment workflows</h3><div class="table-scroll"><table><thead><tr><th scope="col">Method &amp; route</th><th scope="col">Access</th><th scope="col">Description</th></tr></thead><tbody><tr data-endpoint><td><span class="method method-get">GET</span><code>/api/teachers</code></td><td>School member</td><td>Find teacher profiles in the directory.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/teachers/{userId}/invite</code></td><td>School member</td><td>Invite a teacher to a vacancy.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/teacher-invitations/{invitationId}/response</code></td><td>Teacher</td><td>Respond to an invitation.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/applications/{id}/interview</code></td><td>Bearer</td><td>Read an interview within the applicable scope.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/applications/{id}/interview</code></td><td>School member</td><td>Schedule an interview for an eligible application.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/applications/{id}/interview/response</code></td><td>Teacher</td><td>Respond to your interview invitation.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/features/saved-jobs</code></td><td>Bearer</td><td>Read your saved vacancies.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/features/notifications</code></td><td>Bearer</td><td>Read your account’s notifications.</td></tr></tbody></table></div></section>
+<section class="endpoint-group" id="guest" data-endpoint-group><h3>Managed recruitment guest access (v1)</h3><div class="table-scroll"><table><thead><tr><th scope="col">Method &amp; route</th><th scope="col">Access</th><th scope="col">Description</th></tr></thead><tbody><tr data-endpoint><td><span class="method method-post">POST</span><code>/api/guest-school/challenge</code></td><td>Secure guest link</td><td>Request the verification code for a valid invitation.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/guest-school/verify</code></td><td>Secure guest link</td><td>Verify the code and establish a limited browser session.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/guest-school/vacancies</code></td><td>Guest session</td><td>Read the eligible vacancies for the verified school.</td></tr>
+<tr data-endpoint><td><span class="method method-get">GET</span><code>/api/guest-school/vacancies/{job}/applicants</code></td><td>Guest session</td><td>Read applicants only for the selected eligible vacancy.</td></tr>
+<tr data-endpoint><td><span class="method method-post">POST</span><code>/api/guest-school/logout</code></td><td>Guest session</td><td>End the guest session.</td></tr></tbody></table></div></section>
+          <p id="no-endpoints" class="notice" hidden>No matching endpoint. Try another search term.</p>
+          <p class="small-copy">Braced segments such as <code>{jobId}</code> should be replaced by real IDs returned to your authorized client. These are reference paths, not public access grants.</p>
+        </section>
+
+        <section id="troubleshooting" class="doc-section last-section">
+          <div class="section-kicker">06 / Troubleshooting</div>
+          <h2>When a request cannot connect.</h2>
+          <div class="faq-list">
+            <details open><summary>My browser reports “Network Error.”</summary><p>This can happen before an HTTP response reaches the browser. Check the API base URL, HTTPS and connectivity, the exact permitted frontend origin, and whether an old browser or cached app is using a previous build. Confirm the non-mutating health request first. Do not disable TLS verification or security controls.</p></details>
+            <details><summary>Why does a request return 401 or 403?</summary><p>A response means the server was reached. Verify the token is valid in the intended environment, the account is verified, and the requested action is within its role and school scope.</p></details>
+            <details><summary>Can I send requests from another browser or domain?</summary><p>Only configured browser origins may access cross-origin API responses. Use the approved frontend origin or its supported proxy; a direct API client is not a substitute for frontend authorization. An allowed CORS origin does not grant account privileges.</p></details>
+            <details><summary>How do I report an integration problem?</summary><p>Include the environment, device/browser version, method and route, time of the failure, and HTTP status if available. Never include a password, bearer token, access link, verification code or personal applicant record.</p></details>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="site-footer"><div class="wrap footer-row"><img src="/docs/assets/logo.webp" alt="Staffroom" width="145"><div><strong>Connecting teachers, schools &amp; opportunities.</strong><p>Staffroom developer documentation · v1 reference</p></div><a href="#main-content">Back to top ↑</a></div></footer>
+</body>
+</html>
