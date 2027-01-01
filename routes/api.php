@@ -159,6 +159,18 @@ return [
         'action' => 'ApplicationController@withdraw',
         'middleware' => ['auth', 'role:teacher']
     ],
+    'GET /api/recruitment-history' => [
+        'action' => 'InterviewController@history',
+        'middleware' => ['auth']
+    ],
+    'POST /api/teachers/{userId}/interview' => [
+        'action' => 'InterviewController@direct',
+        'middleware' => ['auth', 'role:school']
+    ],
+    'POST /api/interviews/{interviewId}/response' => [
+        'action' => 'InterviewController@respond',
+        'middleware' => ['auth']
+    ],
     'GET /api/applications/{id}/interview' => [
         'action' => 'InterviewController@index',
         'middleware' => ['auth']

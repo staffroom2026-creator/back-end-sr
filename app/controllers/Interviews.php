@@ -1,196 +1,179 @@
 <?php
-/**
- * Interviews Controller
- * Handles school interview scheduling for applications.
- */
-
-require_once __DIR__ . '/../helpers/MailHelper.php';
-
+/** Application and direct interview endpoints share the same access and transition rules. */
 class Interviews extends Controller
 {
-    private $applicationModel;
     private $interviewModel;
-    private $featureModel;
-    private $userModel;
 
     public function __construct()
     {
-        $this->applicationModel = $this->model('Application');
         $this->interviewModel = $this->model('Interview');
-        $this->featureModel = $this->model('Feature');
-        $this->userModel = $this->model('User');
     }
 
+    private function payload(): array
+    {
+        $data = $this->getData(true);
+        if (!is_array($data) || !empty($data['__invalid_json'])) throw new InvalidArgumentException('Malformed request.');
+        return $data;
+    }
+
+    private function run(callable $operation)
+    {
+        try {
+            $operation();
+        } catch (InvalidArgumentException $e) {
+            ResponseHelper::error($e->getMessage(),400);
+        } catch (OutOfBoundsException $e) {
+            ResponseHelper::error($e->getMessage(),404);
+        } catch (DomainException $e) {
+            ResponseHelper::error($e->getMessage(),409);
+        } catch (Throwable $e) {
+            error_log('Interview operation failed: ' . get_class($e));
+            ResponseHelper::error('Unable to complete this interview request.',500);
+        }
+    }
+
+    public function history()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') ResponseHelper::error('Method not allowed',405);
+        $actor = RoleMiddleware::allow(['teacher','school']);
+        header('Cache-Control: no-store, private');
+        $this->run(function () use ($actor) {
+            $result = $this->interviewModel->history($actor,(int)($_GET['page'] ?? 1),(int)($_GET['limit'] ?? 50));
+            ResponseHelper::success('Recruitment history loaded.', $result);
+        });
+    }
+
+    // Legacy application-specific GET/POST routes retain their original response shape.
     public function index($applicationId = null)
     {
-        if ($applicationId === null) {
-            ResponseHelper::error('Application ID is required', 400);
-        }
-
-        $user = AuthMiddleware::authenticate();
-        $application = $this->applicationModel->getById($applicationId);
-        if (!$application) {
-            ResponseHelper::error('Application not found', 404);
-        }
-
-        if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-            $hasAccess = ($user->role === 'teacher' && (string)$application->teacher_user_id === (string)$user->user_id)
-                || ($user->role === 'school' && (string)$application->school_user_id === (string)$user->school_id);
-            if (!$hasAccess) ResponseHelper::error('Access denied. This interview belongs to another user.', 403);
-            $interviews = $this->interviewModel->getByApplication($applicationId);
-            ResponseHelper::success('Interviews fetched successfully', [
-                'interviews' => $interviews,
-                'interview' => $interviews[0] ?? null
-            ], 200, ['interviews' => $interviews]);
-        }
-
+        if (!$applicationId) ResponseHelper::error('Application ID is required',400);
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $user = RoleMiddleware::allow('school');
-            if ((string)$application->school_user_id !== (string)$user->school_id) {
-                ResponseHelper::error('Access denied. Only the job owner can manage this interview.', 403);
-            }
-            $data = $this->getData();
-            $type = trim($data['interview_type'] ?? '');
-            $date = trim($data['interview_date'] ?? '');
-            $time = trim($data['interview_time'] ?? '');
-            if (!in_array($type, ['virtual', 'physical'], true)) {
-                ResponseHelper::error('interview_type must be virtual or physical', 400);
-            }
-            if ($date === '' || $time === '') {
-                ResponseHelper::error('interview_date and interview_time are required', 400);
-            }
-            if ($type === 'virtual' && trim($data['meeting_link'] ?? '') === '') {
-                ResponseHelper::error('meeting_link is required for a virtual interview', 400);
-            }
-            if ($type === 'physical' && trim($data['venue'] ?? '') === '') {
-                ResponseHelper::error('venue is required for a physical interview', 400);
-            }
-
-            $interview = $this->interviewModel->create($applicationId, $user->school_id, [
-                'interview_type' => $type,
-                'interview_date' => $date,
-                'interview_time' => $time,
-                'venue' => trim($data['venue'] ?? '') ?: null,
-                'meeting_link' => trim($data['meeting_link'] ?? '') ?: null,
-                'instructions' => trim($data['instructions'] ?? '') ?: null,
-                'candidate_message' => trim($data['candidate_message'] ?? '') ?: null,
-                'template_name' => trim($data['template_name'] ?? '') ?: null
-            ]);
-            if (!$interview) {
-                ResponseHelper::error('Failed to schedule interview', 500);
-            }
-
-            $this->applicationModel->updateStatus($applicationId, 'interviewing', $user->school_id, $user->user_id);
-            $this->featureModel->createNotification(
-                $application->teacher_user_id,
-                'Interview Scheduled',
-                'An interview has been scheduled for your application for ' . $application->job_title . '.',
-                'interview',
-                $interview->interview_id,
-                'interview',
-                false
-            );
-
-            $teacher = $this->userModel->findById($application->teacher_user_id);
-            if ($teacher && !empty($teacher->email)) {
-                MailHelper::sendTemplate(
-                    $teacher->email,
-                    'Interview Scheduled - StaffRoom',
-                    'interview_scheduled_email',
-                    [
-                        'TEACHER_NAME' => $teacher->full_name ?: $teacher->email,
-                        'JOB_TITLE' => $application->job_title,
-                        'INTERVIEW_TYPE' => ucfirst($interview->interview_type),
-                        'INTERVIEW_DATE' => $interview->interview_date,
-                        'INTERVIEW_TIME' => $interview->interview_time,
-                        'VENUE' => $interview->venue ?: 'Not applicable',
-                        'MEETING_LINK' => $interview->meeting_link ?: 'Not applicable',
-                        'INSTRUCTIONS' => $interview->instructions ?: 'No additional instructions provided.',
-                        'CANDIDATE_MESSAGE' => $interview->candidate_message ?: 'No additional message provided.'
-                    ]
-                );
-            }
-            ResponseHelper::success('Interview scheduled successfully', $interview, 201, ['interview' => $interview]);
+            return $this->schedule(null,$applicationId);
         }
-
-        ResponseHelper::error('Method Not Allowed', 405);
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') ResponseHelper::error('Method not allowed',405);
+        $actor = RoleMiddleware::allow(['teacher','school']);
+        $application = $this->model('Application')->getById($applicationId);
+        if (!$application) ResponseHelper::error('Application not found',404);
+        $allowed = $actor->role === 'teacher'
+            ? (string)$application->teacher_user_id === (string)$actor->user_id
+            : (string)$application->school_user_id === (string)$actor->school_id;
+        if (!$allowed) ResponseHelper::error('Access denied.',403);
+        header('Cache-Control: no-store, private');
+        $this->run(function () use ($applicationId) {
+            $all = $this->interviewModel->getByApplication($applicationId);
+            ResponseHelper::success('Interviews fetched successfully',[
+                'interviews'=>$all, 'interview'=>$all[0] ?? null
+            ],200,['interviews'=>$all]);
+        });
     }
 
+    public function direct($userId = null)
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') ResponseHelper::error('Method not allowed',405);
+        if (!$userId) ResponseHelper::error('Teacher ID is required',400);
+        return $this->schedule($userId,null);
+    }
+
+    private function schedule($teacherId,$applicationId)
+    {
+        $actor = RoleMiddleware::allow('school');
+        $this->run(function () use ($actor,$teacherId,$applicationId) {
+            $interview = $this->interviewModel->schedule($actor,$teacherId,$applicationId,$this->payload());
+            $this->notify($interview,$actor,'schedule');
+            $data = $applicationId ? $interview : ['interview'=>$interview];
+            ResponseHelper::success('Interview scheduled successfully',$data,201,['interview'=>$interview]);
+        });
+    }
+
+    public function respond($interviewId = null)
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') ResponseHelper::error('Method not allowed',405);
+        if (!$interviewId) ResponseHelper::error('Interview ID is required',400);
+        $actor = RoleMiddleware::allow(['teacher','school']);
+        $this->run(function () use ($actor,$interviewId) {
+            $data = $this->payload();
+            $row = $this->interviewModel->respond($actor,$interviewId,$data);
+            $this->notify($row,$actor,$data['action']);
+            ResponseHelper::success('Interview updated.',['interview'=>$row],200,['interview'=>$row]);
+        });
+    }
+
+    // Older clients identify an application, not a specific interview. Do not let a
+    // stale, unversioned response override a proposal or silently update another round.
     public function teacherResponse($applicationId = null)
     {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') ResponseHelper::error('Method not allowed',405);
         $teacher = RoleMiddleware::allow('teacher');
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !$applicationId) {
-            ResponseHelper::error('Application ID is required', 400);
-        }
-
-        $application = $this->applicationModel->getById($applicationId);
-        if (!$application || (string)$application->teacher_user_id !== (string)$teacher->user_id) {
-            ResponseHelper::error('Application not found', 404);
-        }
-
-        $data = $this->getData(true);
-        if (!empty($data['__invalid_json'])) ResponseHelper::error('Malformed JSON request body', 400);
-        $action = trim($data['action'] ?? '');
-        $response = [
-            'accept' => 'accepted',
-            'decline' => 'declined',
-            'request_another_time' => 'reschedule_requested'
-        ][$action] ?? null;
-        if (!$response) ResponseHelper::error('action must be accept, decline, or request_another_time', 400);
-
-        $proposedDate = null;
-        $proposedTime = null;
-        if ($response === 'reschedule_requested') {
-            $proposedDate = trim($data['proposed_date'] ?? '');
-            $proposedTime = trim($data['proposed_time'] ?? '');
-            $date = DateTime::createFromFormat('!Y-m-d', $proposedDate);
-            if (!$date || $date->format('Y-m-d') !== $proposedDate || $date < new DateTime('today')) {
-                ResponseHelper::error('proposed_date must be a valid future date', 400);
+        if (!$applicationId) ResponseHelper::error('Application ID is required',400);
+        $this->run(function () use ($teacher,$applicationId) {
+            $data = $this->payload();
+            $application = $this->model('Application')->getById($applicationId);
+            if (!$application || (string)$application->teacher_user_id !== (string)$teacher->user_id) {
+                throw new OutOfBoundsException('Application not found.');
             }
-            if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $proposedTime)) {
-                ResponseHelper::error('proposed_time must use HH:MM format', 400);
+            $active = array_values(array_filter($this->interviewModel->getByApplication($applicationId),
+                static fn($row) => $row->status === 'scheduled' && $row->teacher_response !== 'declined'));
+            if (!$active) throw new OutOfBoundsException('No active interview for this application.');
+            if (count($active) !== 1 || !in_array($data['action'] ?? '',['accept','decline','request_another_time'],true)) {
+                throw new DomainException('Refresh to respond to this specific interview.');
             }
-        }
+            $data['version'] ??= 1;
+            $row = $this->interviewModel->respond($teacher,$active[0]->interview_id,$data);
+            $this->notify($row,$teacher,$data['action']);
+            ResponseHelper::success('Interview response saved successfully',$row,200,['interview'=>$row]);
+        });
+    }
 
-        $message = trim($data['message'] ?? '');
-        if (mb_strlen($message) > 1000) ResponseHelper::error('message must not exceed 1000 characters', 400);
-        $interviews = $this->interviewModel->getByApplication($applicationId);
-        $scheduledInterview = null;
-        foreach ($interviews as $interview) {
-            if ($interview->status === 'scheduled') {
-                $scheduledInterview = $interview;
-                break;
+    // Notify after commit. Transport failure cannot roll back or retry the interview.
+    private function notify(array $row, object $actor, string $action): void
+    {
+        try {
+            $feature = $this->model('Feature');
+            $id = $row['interview_id'];
+            $when = $row['interview_date'] . ' ' . substr($row['interview_time'],0,5) . ' WAT';
+            $job = $row['job_title'];
+            if ($actor->role === 'teacher') {
+                $label = [
+                    'accept'=>'accepted', 'decline'=>'declined', 'request_another_time'=>'requested another time for',
+                    'withdraw_reschedule_request'=>'withdrew the request to reschedule',
+                    'keep_current_time'=>'kept the current time for', 'accept_proposed_time'=>'accepted the proposed time for'
+                ][$action];
+                $feature->createSchoolNotification($row['school_id'],'Interview response received',
+                    $row['teacher_name'] . " $label the $job interview. See Interviews for details.",'interview_response',$id,'interview',false);
+                return;
             }
+            $label = [
+                'schedule'=>'scheduled', 'propose_time'=>'proposed a new time for',
+                'approve_reschedule'=>'rescheduled', 'decline_reschedule'=>'declined the request to reschedule',
+                'cancel'=>'cancelled', 'mark_held'=>'recorded the outcome of', 'mark_no_show'=>'recorded the outcome of'
+            ][$action];
+            $title = $action === 'schedule' ? 'Interview Scheduled' : 'Interview updated';
+            $message = $row['school_name'] . " $label your interview for $job. Current schedule: $when. Open Interviews for details.";
+            if ($action === 'cancel') $message = $row['school_name'] . " cancelled your interview for $job.";
+            $feature->createNotification($row['teacher_user_id'],$title,$message,'interview',$id,'interview',false);
+            $teacher = $this->model('User')->findById($row['teacher_user_id']);
+            if (!$teacher || empty($teacher->email)) return;
+            require_once __DIR__ . '/../helpers/MailHelper.php';
+            require_once __DIR__ . '/../helpers/NotificationEmailTemplate.php';
+            if ($action === 'schedule' && !$row['application_id']) {
+                // Direct invitations do not imply the teacher applied or was shortlisted.
+                $details = $message . "\n" . ucfirst($row['interview_type']) . ': ' .
+                    ($row['meeting_link'] ?: $row['venue']) . "\n" . $row['instructions'] . "\n" . $row['candidate_message'];
+                MailHelper::send($teacher->email,'Interview invitation - Staffroom',NotificationEmailTemplate::render('Interview invitation',$details));
+            } elseif ($action === 'schedule') {
+                MailHelper::sendTemplate($teacher->email, 'Interview Scheduled - StaffRoom','interview_scheduled_email',[
+                    'TEACHER_NAME'=>$teacher->full_name ?: $teacher->email, 'JOB_TITLE'=>$job,
+                    'INTERVIEW_TYPE'=>ucfirst($row['interview_type']), 'INTERVIEW_DATE'=>$row['interview_date'],
+                    'INTERVIEW_TIME'=>substr($row['interview_time'],0,5) . ' WAT',
+                    'VENUE'=>$row['venue'] ?: 'Not applicable', 'MEETING_LINK'=>$row['meeting_link'] ?: 'Not applicable',
+                    'INSTRUCTIONS'=>$row['instructions'] ?: 'No additional instructions provided.',
+                    'CANDIDATE_MESSAGE'=>$row['candidate_message'] ?: 'No additional message provided.'
+                ]);
+            } elseif (!in_array($action,['mark_held','mark_no_show'],true)) {
+                MailHelper::send($teacher->email,'Interview updated - Staffroom',NotificationEmailTemplate::render($title,$message));
+            }
+        } catch (Throwable $e) {
+            error_log('Interview notification unavailable: ' . get_class($e));
         }
-        if (!$scheduledInterview) ResponseHelper::error('No active interview was found for this application', 404);
-
-        $updated = $this->interviewModel->respond(
-            $scheduledInterview->interview_id,
-            $applicationId,
-            $teacher->user_id,
-            $response,
-            $proposedDate ?: null,
-            $proposedTime ?: null,
-            $message ?: null
-        );
-        if (!$updated) ResponseHelper::error('The interview response could not be saved', 409);
-
-        $responseLabel = [
-            'accepted' => 'accepted the interview invitation',
-            'declined' => 'declined the interview invitation',
-            'reschedule_requested' => 'requested another interview time'
-        ][$response];
-        $this->featureModel->createSchoolNotification(
-            $application->school_user_id,
-            'Interview response received',
-            $teacher->full_name . ' ' . $responseLabel . ($message ? ': ' . $message : ''),
-            'interview_response',
-            $scheduledInterview->interview_id,
-            'interview',
-            false
-        );
-
-        ResponseHelper::success('Interview response saved successfully', $updated, 200, ['interview' => $updated]);
     }
 }
-?>
