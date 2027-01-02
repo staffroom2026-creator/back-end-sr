@@ -72,7 +72,7 @@ class Jobs extends Controller
         ];
 
         if ($user->role === 'school') {
-            $filters['school_id'] = $user->user_id;
+            $filters['school_id'] = $user->school_id;
         }
 
         $requestedStatus = trim($_GET['status'] ?? '');
@@ -105,7 +105,7 @@ class Jobs extends Controller
     public function show($id)
     {
         $user = AuthMiddleware::authenticate();
-        $ownerUserId = $user->role === 'school' ? $user->user_id : null;
+        $ownerUserId = $user->role === 'school' ? $user->school_id : null;
         $openOnly = $user->role === 'teacher';
         $job = $this->jobModel->getJobById($id, $ownerUserId, $openOnly);
         if (!$job) {
@@ -186,7 +186,7 @@ class Jobs extends Controller
             ResponseHelper::error('status must be open or draft', 400, ['status' => 'status must be open or draft']);
         }
 
-        $jobId = $this->jobModel->createJob($schoolId, $data, $jobId, $status);
+        $jobId = $this->jobModel->createJob($schoolId, $data, $jobId, $status, $user->user_id);
         if (!$jobId) {
             ResponseHelper::error('Failed to create job', 500);
         }

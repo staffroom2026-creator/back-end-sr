@@ -9,6 +9,7 @@ require_once __DIR__ . '/Notification.php';
 require_once __DIR__ . '/JobAlertPreference.php';
 require_once __DIR__ . '/../helpers/MailHelper.php';
 require_once __DIR__ . '/../helpers/NotificationEmailTemplate.php';
+require_once __DIR__ . '/../helpers/WebPushSender.php';
 
 class Feature
 {
@@ -17,6 +18,7 @@ class Feature
     private $notificationModel;
     private $jobAlertModel;
     private $userModel;
+    private $webPushSender;
 
     public function __construct()
     {
@@ -25,6 +27,7 @@ class Feature
         $this->notificationModel = new Notification();
         $this->jobAlertModel = new JobAlertPreference();
         $this->userModel = new User();
+        $this->webPushSender = new WebPushSender();
     }
 
     public function saveJob($userId, $jobId)
@@ -78,6 +81,7 @@ class Feature
         if (!$created) {
             return false;
         }
+        $this->webPushSender->sendToUser($userId, ['title' => $title]);
         if (!$sendEmail) {
             return true;
         }
@@ -102,24 +106,29 @@ class Feature
         return true;
     }
 
-    public function getNotifications($userId, $page = 1, $perPage = 10)
+    public function createSchoolNotification($schoolId, $title, $message, $type='general', $relatedId=null, $relatedType=null, $unusedSendEmail=false)
     {
-        return $this->notificationModel->getByUser($userId, $page, $perPage);
+        return $this->notificationModel->create(null,$title,$message,$type,$relatedId,$relatedType,$schoolId);
     }
 
-    public function deleteNotification($id, $userId)
+    public function getNotifications($userId, $page = 1, $perPage = 10, $schoolId = null)
     {
-        return $this->notificationModel->delete($id, $userId);
+        return $this->notificationModel->getByUser($userId, $page, $perPage, $schoolId);
     }
 
-    public function markNotificationAsRead($id, $userId)
+    public function deleteNotification($id, $userId, $schoolId = null)
     {
-        return $this->notificationModel->markAsRead($id, $userId);
+        return $this->notificationModel->delete($id, $userId, $schoolId);
     }
 
-    public function markNotificationRead($id, $userId)
+    public function markNotificationAsRead($id, $userId, $schoolId = null)
     {
-        return $this->markNotificationAsRead($id, $userId);
+        return $this->notificationModel->markAsRead($id, $userId, $schoolId);
+    }
+
+    public function markNotificationRead($id, $userId, $schoolId = null)
+    {
+        return $this->markNotificationAsRead($id, $userId, $schoolId);
     }
 }
 ?>

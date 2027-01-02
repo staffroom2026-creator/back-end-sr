@@ -141,7 +141,7 @@ class TeacherDirectory
     public function createInvitation($schoolUserId, $teacherUserId, $jobId, $message)
     {
         if ($jobId !== '') {
-            $this->db->query("SELECT job_id FROM jobs WHERE job_id = :job_id AND school_id = :school_id AND status = 'open'");
+            $this->db->query("SELECT job_id FROM jobs WHERE job_id = :job_id AND school_id = :school_id AND status IN ('open', 'published', 'active')");
             $this->db->bind(':job_id', $jobId);
             $this->db->bind(':school_id', $schoolUserId);
             if (!$this->db->single()) {

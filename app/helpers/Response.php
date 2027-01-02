@@ -27,6 +27,7 @@ class Response
 
         @http_response_code($statusCode);
 
+        if (class_exists('AdminProcess',false) && AdminProcess::id()) { AdminProcess::finish(true,$statusCode,$data); $extra['process_id']=AdminProcess::id(); }
         $response = [
             'success' => true,
             'status' => true,
@@ -71,12 +72,14 @@ class Response
     {
         @http_response_code($statusCode);
 
+        if (class_exists('AdminProcess',false) && AdminProcess::id()) AdminProcess::finish(false,$statusCode);
         $response = [
             'success' => false,
             'status' => false,
             'message' => $message
         ];
 
+        if (class_exists('AdminProcess',false) && AdminProcess::id()) $response['process_id']=AdminProcess::id();
         if (!empty($errors)) {
             $response['errors'] = $errors;
         }

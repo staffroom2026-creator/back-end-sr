@@ -21,7 +21,7 @@ class Dashboard extends Controller
 
         $user = AuthMiddleware::authenticate();
         if ($user->role === 'school') {
-            $stats = $this->dashboardModel->school($user->user_id);
+            $stats = $this->dashboardModel->school($user->school_id);
         } elseif ($user->role === 'teacher') {
             $stats = $this->dashboardModel->teacher($user->user_id);
         } else {

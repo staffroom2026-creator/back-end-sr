@@ -63,14 +63,14 @@ class Features extends Controller
         $user = RoleMiddleware::allow('school');
         $method = $_SERVER['REQUEST_METHOD'];
         if ($method === 'GET') {
-            $teachers = $this->featureModel->getSavedTeachers($user->user_id);
+            $teachers = $this->featureModel->getSavedTeachers($user->school_id);
             ResponseHelper::success('Saved teachers fetched successfully', $teachers, 200, ['saved_teachers' => $teachers]);
         }
         if ($teacherId === null || $teacherId === '') {
             ResponseHelper::error('Teacher ID is required', 400);
         }
         if ($method === 'POST') {
-            $result = $this->featureModel->saveTeacher($user->user_id, $teacherId);
+            $result = $this->featureModel->saveTeacher($user->school_id, $teacherId);
             if ($result === 'already_saved') {
                 ResponseHelper::success('Teacher is already saved', ['teacher_id' => $teacherId], 200);
             }
@@ -80,7 +80,7 @@ class Features extends Controller
             ResponseHelper::success('Teacher saved successfully', ['teacher_id' => $teacherId], 201);
         }
         if ($method === 'DELETE') {
-            if (!$this->featureModel->unsaveTeacher($user->user_id, $teacherId)) {
+            if (!$this->featureModel->unsaveTeacher($user->school_id, $teacherId)) {
                 ResponseHelper::error('Saved teacher not found or already removed', 404);
             }
             ResponseHelper::success('Teacher removed from saved list', ['teacher_id' => $teacherId], 200);
@@ -116,7 +116,7 @@ class Features extends Controller
         $user = AuthMiddleware::authenticate();
 
         if ($method === 'GET' && ($id === null || $id === '')) {
-            $notifications = $this->featureModel->getNotifications($user->user_id, $_GET['page'] ?? 1, $_GET['per_page'] ?? 10);
+            $notifications = $this->featureModel->getNotifications($user->user_id, $_GET['page'] ?? 1, $_GET['per_page'] ?? 10, $user->role === 'school' ? $user->school_id : null);
             ResponseHelper::success('Notifications fetched successfully', $notifications['data'], 200, [
                 'notifications' => $notifications['data'],
                 'pagination' => $notifications['pagination'],
@@ -133,7 +133,7 @@ class Features extends Controller
                 ResponseHelper::error('Notification ID is required', 400);
             }
 
-            $marked = $this->featureModel->markNotificationRead($notifId, $user->user_id);
+            $marked = $this->featureModel->markNotificationRead($notifId, $user->user_id, $user->role === 'school' ? $user->school_id : null);
             if ($marked) {
                 ResponseHelper::success('Notification marked as read', ['id' => (int)$notifId, 'is_read' => 1], 200, ['notification' => ['id' => (int)$notifId, 'is_read' => 1]]);
             } else {
@@ -141,7 +141,7 @@ class Features extends Controller
             }
 
         } elseif ($method === 'DELETE' && ($id !== null && $id !== '')) {
-            if (!$this->featureModel->deleteNotification($id, $user->user_id)) {
+            if (!$this->featureModel->deleteNotification($id, $user->user_id, $user->role === 'school' ? $user->school_id : null)) {
                 ResponseHelper::error('Notification not found or access denied', 404);
             }
             ResponseHelper::success('Notification deleted successfully', ['notification_id' => $id], 200);

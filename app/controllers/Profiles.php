@@ -92,6 +92,11 @@ class Profiles extends Controller
         if (isset($data['bio']) && mb_strlen((string)$data['bio']) > 5000) $errors['bio'] = 'Must not exceed 5000 characters';
         if (isset($data['role_title']) && mb_strlen((string)$data['role_title']) > 255) $errors['role_title'] = 'Must not exceed 255 characters';
         if (isset($data['preferred_location']) && mb_strlen((string)$data['preferred_location']) > 255) $errors['preferred_location'] = 'Must not exceed 255 characters';
+        foreach (['city' => 150, 'state' => 150, 'location' => 255] as $field => $maxLength) {
+            if (isset($data[$field]) && (!is_string($data[$field]) || mb_strlen($data[$field]) > $maxLength)) {
+                $errors[$field] = 'Must be a string of ' . $maxLength . ' characters or fewer';
+            }
+        }
         if (isset($data['trcn_status']) && !in_array($data['trcn_status'], ['pending', 'verified', 'rejected'], true)) {
             $errors['trcn_status'] = 'Must be pending, verified, or rejected';
         }
@@ -104,6 +109,49 @@ class Profiles extends Controller
         if (isset($data['skills']) && !is_array($data['skills'])) $errors['skills'] = 'Expected an array of skill names';
         if (isset($data['teaching_levels']) && !is_array($data['teaching_levels'])) $errors['teaching_levels'] = 'Expected an array';
         if (isset($data['subjects']) && !is_array($data['subjects'])) $errors['subjects'] = 'Expected an array of subject names';
+        if (isset($data['expertise']) && !is_array($data['expertise'])) $errors['expertise'] = 'Expected an object of expertise categories';
+        if (isset($data['certifications']) && !is_array($data['certifications'])) $errors['certifications'] = 'Expected an array of certifications';
+        if (isset($data['availability_preferences']) && !is_array($data['availability_preferences'])) $errors['availability_preferences'] = 'Expected an object of availability preferences';
+        if (isset($data['expertise']) && is_array($data['expertise'])) {
+            foreach ($data['expertise'] as $category => $items) {
+                if (!is_string($category) || !is_array($items)) {
+                    $errors['expertise'] = 'Each expertise category must contain an array of strings';
+                    break;
+                }
+                foreach ($items as $item) {
+                    if (!is_string($item) || mb_strlen($item) > 150) {
+                        $errors['expertise.' . $category] = 'Items must be strings of 150 characters or fewer';
+                        break;
+                    }
+                }
+            }
+        }
+        if (isset($data['certifications']) && is_array($data['certifications'])) {
+            foreach ($data['certifications'] as $index => $certification) {
+                if (!is_array($certification)) {
+                    $errors['certifications.' . $index] = 'Each certification must be an object';
+                    continue;
+                }
+                foreach (['id', 'name', 'organisation', 'issueMonth', 'issueYear'] as $field) {
+                    if (trim((string)($certification[$field] ?? '')) === '') $errors['certifications.' . $index . '.' . $field] = 'Required';
+                }
+                if (mb_strlen((string)($certification['notes'] ?? '')) > 300) $errors['certifications.' . $index . '.notes'] = 'Must not exceed 300 characters';
+            }
+        }
+        if (isset($data['availability_preferences']) && is_array($data['availability_preferences'])) {
+            $preferences = $data['availability_preferences'];
+            foreach (['employmentTypes', 'workArrangements'] as $field) {
+                if (isset($preferences[$field]) && !is_array($preferences[$field])) $errors['availability_preferences.' . $field] = 'Expected an array';
+            }
+            foreach (['employmentTypes', 'workArrangements'] as $field) {
+                if (isset($preferences[$field]) && is_array($preferences[$field])) {
+                    foreach ($preferences[$field] as $item) {
+                        if (!is_string($item) || mb_strlen($item) > 100) $errors['availability_preferences.' . $field] = 'Values must be strings of 100 characters or fewer';
+                    }
+                }
+            }
+            if (mb_strlen((string)($preferences['notes'] ?? '')) > 500) $errors['availability_preferences.notes'] = 'Must not exceed 500 characters';
+        }
         foreach (['skills', 'teaching_levels'] as $listField) {
             if (isset($data[$listField]) && is_array($data[$listField])) {
                 foreach ($data[$listField] as $value) if (!is_string($value) || mb_strlen($value) > 150) $errors[$listField] = 'Values must be strings of 150 characters or fewer';
@@ -162,6 +210,13 @@ class Profiles extends Controller
             $start = $record['start_year'] ?? null; $end = $record['end_year'] ?? null;
             if ($start !== null && !preg_match('/^\d{4}$/', (string)$start)) $errors[$prefix . '.start_year'] = 'Must be a four-digit year';
             if ($end !== null && $end !== '' && !preg_match('/^\d{4}$/', (string)$end)) $errors[$prefix . '.end_year'] = 'Must be a four-digit year or null';
+            foreach (['start_month', 'end_month'] as $monthField) {
+                $month = $record[$monthField] ?? null;
+                if ($month !== null && $month !== '' && !preg_match('/^(0[1-9]|1[0-2])$/', (string)$month)) {
+                    $errors[$prefix . '.' . $monthField] = 'Must be a month from 01 to 12';
+                }
+            }
+            if (isset($record['education_level']) && mb_strlen((string)$record['education_level']) > 100) $errors[$prefix . '.education_level'] = 'Must not exceed 100 characters';
             if ($end !== null && $end !== '' && (int)$end < (int)$start) $errors[$prefix . '.end_year'] = 'Cannot be earlier than start_year';
             if (!in_array($record['status'] ?? '', ['Completed', 'In Progress', 'Pending'], true)) $errors[$prefix . '.status'] = 'Must be Completed, In Progress, or Pending';
             $key = strtolower(trim((string)($record['degree'] ?? '')) . '|' . trim((string)($record['institution'] ?? '')) . '|' . (string)$start);
@@ -283,6 +338,8 @@ class Profiles extends Controller
             }
         }
 
+        if (isset($data['administrator_role']) && (!is_string($data['administrator_role']) || trim($data['administrator_role']) === '' || mb_strlen(trim($data['administrator_role'])) > 120)) ResponseHelper::error('Invalid administrator position', 422);
+        if (isset($data['email']) && $data['email'] !== '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) ResponseHelper::error('Invalid school email', 400);
         $updated = $this->profileModel->updateSchoolProfile($user->user_id, $data);
 
         if (!$updated) {
@@ -339,7 +396,7 @@ class Profiles extends Controller
             ResponseHelper::error('No valid logo file uploaded. Ensure field name is "logo"', 400);
         }
 
-        $logoUrl = UploadHelper::uploadLogo($file, $user->user_id);
+        $logoUrl = UploadHelper::uploadLogo($file, $user->school_id);
         if (!$logoUrl) {
             ResponseHelper::error('Failed to upload logo file', 500);
         }
@@ -351,6 +408,65 @@ class Profiles extends Controller
             'logo_url' => $logoUrl,
             'profile' => $profile
         ]);
+    }
+
+    public function publicSchool($schoolUserId = null)
+    {
+        RoleMiddleware::allow('teacher');
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET' || !$schoolUserId) {
+            ResponseHelper::error('School ID is required', 400);
+        }
+
+        $school = $this->model('SchoolProfile')->getById($schoolUserId);
+        if (!$school) ResponseHelper::error('School profile not found', 404);
+        unset($school->email, $school->phone);
+        ResponseHelper::success('School profile fetched successfully', $school, 200, ['school' => $school]);
+    }
+
+    public function teacherDocuments($documentId = null)
+    {
+        $user = RoleMiddleware::allow('teacher');
+        $documentModel = $this->model('TeacherProfileDocument');
+        $method = $_SERVER['REQUEST_METHOD'];
+
+        if ($method === 'GET') {
+            $documents = $documentModel->getByUser($user->user_id);
+            ResponseHelper::success('Teacher documents fetched successfully', $documents, 200, ['documents' => $documents]);
+        }
+
+        if ($method === 'POST' && ($documentId === null || $documentId === '')) {
+            $file = $_FILES['document'] ?? ($_FILES['file'] ?? null);
+            if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
+                ResponseHelper::error('A valid document file is required', 400);
+            }
+            $category = trim($_POST['category'] ?? '');
+            if (!in_array($category, ['supporting', 'certification', 'education'], true)) {
+                ResponseHelper::error('category must be supporting, certification, or education', 400);
+            }
+            $recordId = trim($_POST['record_id'] ?? '');
+            if ($recordId !== '' && mb_strlen($recordId) > 300) {
+                ResponseHelper::error('record_id must not exceed 300 characters', 400);
+            }
+
+            $upload = UploadHelper::uploadTeacherDocument($file);
+            if (!$upload) ResponseHelper::error('Failed to store the document', 500);
+            $document = $documentModel->create($user->user_id, $category, $recordId ?: null, $file['name'], $upload['file_url'], $upload['mime_type'], (int)$file['size']);
+            if (!$document) {
+                UploadHelper::deleteTeacherDocument($upload['file_url']);
+                ResponseHelper::error('Failed to save document details', 500);
+            }
+            ResponseHelper::success('Teacher document uploaded successfully', $document, 201, ['document' => $document]);
+        }
+
+        if ($method === 'DELETE' && $documentId !== null && $documentId !== '') {
+            $document = $documentModel->getByIdForUser($documentId, $user->user_id);
+            if (!$document) ResponseHelper::error('Document not found', 404);
+            if (!$documentModel->delete($documentId, $user->user_id)) ResponseHelper::error('Failed to remove document', 500);
+            if (!UploadHelper::deleteTeacherDocument($document->file_url)) ResponseHelper::error('Document record removed but stored file could not be deleted', 500);
+            ResponseHelper::success('Teacher document removed successfully', ['document_id' => $documentId], 200);
+        }
+
+        ResponseHelper::error('Method Not Allowed', 405);
     }
 }
 ?>

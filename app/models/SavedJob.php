@@ -49,13 +49,13 @@ class SavedJob
                        jobs.salary_range, 
                        jobs.location, 
                        jobs.employment_type, 
-                       school_profiles.school_name, 
-                       school_profiles.logo_url,
-                       school_profiles.address AS school_address,
-                       school_profiles.state AS school_state
+                       schools.school_name,
+                       schools.logo_url,
+                       schools.address AS school_address,
+                       schools.state AS school_state
                 FROM saved_jobs 
                 JOIN jobs ON saved_jobs.job_id = jobs.job_id 
-                JOIN school_profiles ON jobs.school_id = school_profiles.user_id 
+                JOIN schools ON jobs.school_id = schools.school_id
                 WHERE saved_jobs.user_id = :user_id 
                   AND jobs.status = 'open'
                 ORDER BY saved_jobs.created_at DESC";

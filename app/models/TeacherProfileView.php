@@ -56,11 +56,11 @@ class TeacherProfileView
         $total = (int)($this->db->single()->total ?? 0);
 
         $this->db->query('SELECT views.view_id, views.viewed_at, views.ip_address,
-                                 schools.user_id AS school_user_id,
+                                 schools.school_id AS school_user_id,
                                  schools.school_name, schools.school_type,
                                  schools.state, schools.lga, schools.logo_url
                           FROM teacher_profile_views views
-                          JOIN school_profiles schools ON schools.user_id = views.school_user_id
+                          JOIN schools schools ON schools.school_id = views.school_user_id
                           WHERE views.teacher_user_id = :teacher_user_id
                           ORDER BY views.viewed_at DESC
                           LIMIT :limit OFFSET :offset');

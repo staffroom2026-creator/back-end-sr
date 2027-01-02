@@ -14,7 +14,7 @@ class TeacherProfile
 
     public function getByUserId($userId)
     {
-        $this->db->query("SELECT user_id, role_title, bio, skills, teaching_levels, experience_years, preferred_employment_type, teaching_mode, availability, location, city, state, preferred_location, qualification, cv_url, phone, education AS legacy_education, teaching_experience AS legacy_teaching_experience, trcn_number, trcn_status, available_from, profile_visibility, setup_completed, created_at, updated_at FROM teacher_profiles WHERE user_id = :user_id");
+        $this->db->query("SELECT user_id, role_title, bio, skills, teaching_levels, experience_years, preferred_employment_type, teaching_mode, availability, location, city, state, preferred_location, qualification, cv_url, phone, education AS legacy_education, teaching_experience AS legacy_teaching_experience, trcn_number, trcn_status, available_from, profile_visibility, setup_completed, expertise, certifications, availability_preferences, created_at, updated_at FROM teacher_profiles WHERE user_id = :user_id");
         $this->db->bind(':user_id', $userId);
         $profile = $this->db->single();
         if (!$profile) {
@@ -23,6 +23,9 @@ class TeacherProfile
 
         $profile->skills = $this->asArray($profile->skills);
         $profile->teaching_levels = $this->asArray($profile->teaching_levels);
+        $profile->expertise = $this->asJsonArray($profile->expertise);
+        $profile->certifications = $this->asJsonArray($profile->certifications);
+        $profile->availability_preferences = $this->asJsonArray($profile->availability_preferences);
         $profile->subjects = $this->getSubjects($userId);
         $profile->education_history = $this->getEducationHistory($userId);
         $profile->teaching_experience = $this->getTeachingExperience($userId);
@@ -39,6 +42,13 @@ class TeacherProfile
         return array_values(array_unique(array_filter(array_map('trim', explode(',', $value)))));
     }
 
+    private function asJsonArray($value)
+    {
+        if ($value === null || $value === '') return [];
+        $decoded = json_decode($value, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
     public function getSubjects($userId)
     {
         $this->db->query("SELECT subject FROM teacher_subjects WHERE teacher_user_id = :user_id ORDER BY subject ASC");
@@ -50,7 +60,7 @@ class TeacherProfile
 
     public function getEducationHistory($userId)
     {
-        $this->db->query("SELECT education_id, user_id, degree, other_degree, institution, field_of_study, start_year, end_year, status, class_of_degree, created_at, updated_at FROM teacher_education WHERE user_id = :user_id ORDER BY start_year DESC, created_at DESC");
+        $this->db->query("SELECT education_id, user_id, degree, education_level, other_degree, institution, field_of_study, start_year, start_month, end_year, end_month, status, class_of_degree, created_at, updated_at FROM teacher_education WHERE user_id = :user_id ORDER BY start_year DESC, start_month DESC, created_at DESC");
         $this->db->bind(':user_id', $userId);
         return $this->db->resultSet();
     }
@@ -94,6 +104,12 @@ class TeacherProfile
                 $fields[] = 'teaching_levels = :teaching_levels';
                 $bindings[':teaching_levels'] = json_encode($this->normalizeList($data['teaching_levels']));
             }
+            foreach (['expertise', 'certifications', 'availability_preferences'] as $jsonField) {
+                if (array_key_exists($jsonField, $data)) {
+                    $fields[] = $jsonField . ' = :' . $jsonField;
+                    $bindings[':' . $jsonField] = json_encode($data[$jsonField], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                }
+            }
             if ($fields) {
                 $this->db->query('UPDATE teacher_profiles SET ' . implode(', ', $fields) . ' WHERE user_id = :profile_user_id');
                 $this->db->bind(':profile_user_id', $userId);
@@ -129,11 +145,14 @@ class TeacherProfile
             if ($id === '') $id = hash('sha256', uniqid('', true) . microtime(true));
             $this->assertOwned('teacher_education', 'education_id', $id, $userId);
             $keep[] = $id;
-            $this->db->query("INSERT INTO teacher_education (education_id, user_id, degree, other_degree, institution, field_of_study, start_year, end_year, status, class_of_degree) VALUES (:id, :user_id, :degree, :other_degree, :institution, :field_of_study, :start_year, :end_year, :status, :class_of_degree) ON DUPLICATE KEY UPDATE degree = VALUES(degree), other_degree = VALUES(other_degree), institution = VALUES(institution), field_of_study = VALUES(field_of_study), start_year = VALUES(start_year), end_year = VALUES(end_year), status = VALUES(status), class_of_degree = VALUES(class_of_degree)");
+            $this->db->query("INSERT INTO teacher_education (education_id, user_id, degree, education_level, other_degree, institution, field_of_study, start_year, start_month, end_year, end_month, status, class_of_degree) VALUES (:id, :user_id, :degree, :education_level, :other_degree, :institution, :field_of_study, :start_year, :start_month, :end_year, :end_month, :status, :class_of_degree) ON DUPLICATE KEY UPDATE degree = VALUES(degree), education_level = VALUES(education_level), other_degree = VALUES(other_degree), institution = VALUES(institution), field_of_study = VALUES(field_of_study), start_year = VALUES(start_year), start_month = VALUES(start_month), end_year = VALUES(end_year), end_month = VALUES(end_month), status = VALUES(status), class_of_degree = VALUES(class_of_degree)");
             $this->db->bind(':id', $id); $this->db->bind(':user_id', $userId); $this->db->bind(':degree', trim($record['degree']));
+            $this->db->bind(':education_level', trim((string)($record['education_level'] ?? '')) ?: null);
             $this->db->bind(':other_degree', trim((string)($record['other_degree'] ?? '')) ?: null); $this->db->bind(':institution', trim($record['institution']));
             $this->db->bind(':field_of_study', trim((string)($record['field_of_study'] ?? '')) ?: null); $this->db->bind(':start_year', (int)$record['start_year']);
+            $this->db->bind(':start_month', trim((string)($record['start_month'] ?? '')) ?: null);
             $this->db->bind(':end_year', $record['end_year'] === null || $record['end_year'] === '' ? null : (int)$record['end_year']);
+            $this->db->bind(':end_month', trim((string)($record['end_month'] ?? '')) ?: null);
             $this->db->bind(':status', trim($record['status'])); $this->db->bind(':class_of_degree', trim((string)($record['class_of_degree'] ?? '')) ?: null);
             if (!$this->db->execute()) throw new RuntimeException('Education update failed');
         }

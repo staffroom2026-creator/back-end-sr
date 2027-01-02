@@ -30,15 +30,15 @@ class AdminModel
         $stats['total_teachers'] = (int)$this->db->single()->count;
 
         // Total schools
-        $this->db->query("SELECT COUNT(*) AS count FROM initkey WHERE role = 'school'");
+        $this->db->query("SELECT COUNT(*) AS count FROM schools");
         $stats['total_schools'] = (int)$this->db->single()->count;
 
         // Verified schools
-        $this->db->query("SELECT COUNT(*) AS count FROM school_profiles WHERE is_verified = 1");
+        $this->db->query("SELECT COUNT(*) AS count FROM schools WHERE is_verified = 1");
         $stats['verified_schools'] = (int)$this->db->single()->count;
 
         // Pending verifications
-        $this->db->query("SELECT COUNT(*) AS count FROM school_profiles WHERE is_verified = 0 OR verification_status = 'pending'");
+        $this->db->query("SELECT COUNT(*) AS count FROM schools WHERE is_verified = 0 OR verification_status = 'pending'");
         $stats['pending_verifications'] = (int)$this->db->single()->count;
 
         // Total jobs

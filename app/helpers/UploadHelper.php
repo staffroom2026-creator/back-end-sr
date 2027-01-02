@@ -6,6 +6,77 @@
 
 class UploadHelper
 {
+    public static function uploadTeacherDocument($file)
+    {
+        if (!$file || $file['error'] !== UPLOAD_ERR_OK) return false;
+        if ($file['size'] > 5 * 1024 * 1024) {
+            ResponseHelper::error('Teacher documents must not exceed 5 MB', 400);
+        }
+
+        $allowedTypes = [
+            'pdf' => ['application/pdf'],
+            'doc' => ['application/msword'],
+            'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+            'jpg' => ['image/jpeg'],
+            'jpeg' => ['image/jpeg'],
+            'png' => ['image/png']
+        ];
+        $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        if (!isset($allowedTypes[$extension])) {
+            ResponseHelper::error('Unsupported document type. Use PDF, DOC, DOCX, JPG, or PNG', 400);
+        }
+
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if (!$finfo) ResponseHelper::error('Unable to verify uploaded document type', 500);
+        $mimeType = finfo_file($finfo, $file['tmp_name']);
+        finfo_close($finfo);
+        if (!in_array($mimeType, $allowedTypes[$extension], true)) {
+            ResponseHelper::error('Uploaded document content does not match its file type', 400);
+        }
+
+        $rootUploadDir = dirname(__DIR__, 2) . '/uploads/teacher-documents/';
+        $publicUploadDir = dirname(__DIR__, 2) . '/public/uploads/teacher-documents/';
+        foreach ([$rootUploadDir, $publicUploadDir] as $directory) {
+            if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+                ResponseHelper::error('Unable to prepare teacher document storage', 500);
+            }
+        }
+
+        $filename = 'document_' . bin2hex(random_bytes(16)) . '.' . $extension;
+        $rootTarget = $rootUploadDir . $filename;
+        $publicTarget = $publicUploadDir . $filename;
+        if (!move_uploaded_file($file['tmp_name'], $rootTarget) && !copy($file['tmp_name'], $rootTarget)) {
+            return false;
+        }
+        if (!copy($rootTarget, $publicTarget)) {
+            @unlink($rootTarget);
+            return false;
+        }
+
+        return [
+            'file_url' => '/uploads/teacher-documents/' . $filename,
+            'mime_type' => $mimeType
+        ];
+    }
+
+    public static function deleteTeacherDocument($fileUrl)
+    {
+        $path = parse_url((string)$fileUrl, PHP_URL_PATH);
+        if (!is_string($path) || !preg_match('/^\/uploads\/teacher-documents\/document_[a-f0-9]{32}\.(pdf|doc|docx|jpg|jpeg|png)$/i', $path)) {
+            return false;
+        }
+
+        $filename = basename($path);
+        $targets = [
+            dirname(__DIR__, 2) . '/uploads/teacher-documents/' . $filename,
+            dirname(__DIR__, 2) . '/public/uploads/teacher-documents/' . $filename
+        ];
+        foreach ($targets as $target) {
+            if (is_file($target) && !unlink($target)) return false;
+        }
+        return true;
+    }
+
     /**
      * Upload a teacher CV
      *
